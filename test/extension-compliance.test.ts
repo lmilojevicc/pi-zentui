@@ -4908,7 +4908,6 @@ describe("Pi docs compliance", () => {
 				nativeTop = true,
 				topLabel = false,
 				scroll = false,
-				formats: Record<string, string> = { bottomRight: "$cwd$join_sep$editor_mode" },
 			) {
 				const config = mergeConfig(
 					{
@@ -4918,7 +4917,6 @@ describe("Pi docs compliance", () => {
 								enabled: true,
 								style,
 								colorSource: "theme",
-								styles: { minimalist: { formats } },
 							},
 						},
 					},
@@ -4980,6 +4978,10 @@ describe("Pi docs compliance", () => {
 				);
 			}
 
+			// Minimalist removes the native label without showing a mode of its own; users can
+			// publish one as a custom value (see docs/configuration.md).
+			const modeShown = (mode: string) => (style === "minimalist" ? [] : [mode]);
+
 			it.each([
 				["insert", " INSERT ", "INSERT"],
 				["normal", " NORMAL ", "NORMAL"],
@@ -5004,7 +5006,7 @@ describe("Pi docs compliance", () => {
 				// A style may spell out V-LINE, but must not reduce it to characterwise VISUAL.
 				expect(
 					visibleModes(lines).map((word) => (word === "VISUAL-LINE" ? "V-LINE" : word)),
-				).toEqual([expected]);
+				).toEqual(modeShown(expected));
 			});
 
 			it.each([false, true])(
@@ -5014,7 +5016,7 @@ describe("Pi docs compliance", () => {
 					const lines = editor.render(80);
 					expect(lines).not.toEqual(lastRows());
 					expect(lines).not.toContain(lastRows()[topLabel ? 0 : 2]);
-					expect(visibleModes(lines)).toEqual(["NORMAL"]);
+					expect(visibleModes(lines)).toEqual(modeShown("NORMAL"));
 				},
 			);
 
@@ -5053,7 +5055,6 @@ describe("Pi docs compliance", () => {
 										enabled: true,
 										style,
 										colorSource: "theme",
-										styles: { minimalist: { formats: { bottomRight: "$editor_mode" } } },
 									},
 								},
 							},
@@ -5067,42 +5068,35 @@ describe("Pi docs compliance", () => {
 				expect(lines).not.toContain(rows.at(-1));
 				const plain = lines.map(stripPromptMarks).join("\n");
 				expect(plain).toContain("Open settings menu");
-				expect(visibleModes(lines)).toEqual(["INSERT"]);
+				expect(visibleModes(lines)).toEqual(modeShown("INSERT"));
 			});
 
 			it("ignores mode-like editor text that is not a border", () => {
 				const { editor } = setup("insert", " INSERT ");
 				editor.setText(" NORMAL ");
 				// The body keeps its text; only INSERT is reported as the mode.
-				expect(visibleModes(editor.render(80)).sort()).toEqual(["INSERT", "NORMAL"]);
+				expect(visibleModes(editor.render(80)).sort()).toEqual(
+					[...modeShown("INSERT"), "NORMAL"].sort(),
+				);
 			});
-
-			if (style === "minimalist") {
-				it("shows the mode only where a template references $editor_mode", () => {
-					const { editor, lastRows } = setup("normal", " NORMAL ", true, false, false, {});
-					const lines = editor.render(80);
-					expect(lines).not.toContain(lastRows().at(-1));
-					expect(visibleModes(lines)).toEqual([]);
-				});
-			}
 
 			it("restyles a top-left mode label", () => {
 				const { editor, lastRows } = setup("normal", " NORMAL ", true, true);
 				const lines = editor.render(80);
-				expect(lines.map(stripPromptMarks).join("\n")).toContain("NORMAL");
+				expect(visibleModes(lines)).toEqual(modeShown("NORMAL"));
 				expect(lines).not.toContain(lastRows()[0]);
 			});
 
 			it("delegates input and displays the new mode on the next render", () => {
 				const { editor, handleInput } = setup("normal", " NORMAL ");
-				expect(visibleModes(editor.render(80))).toEqual(["NORMAL"]);
+				expect(visibleModes(editor.render(80))).toEqual(modeShown("NORMAL"));
 				editor.handleInput("i");
 				editor.handleInput("x");
 				expect(handleInput.mock.calls).toEqual([["i"], ["x"]]);
 				expect(editor.getText()).toBe("draftx");
 				const rows = editor.render(80);
 				expect(rows.join("\n")).toContain("draftx");
-				expect(visibleModes(rows)).toEqual(["INSERT"]);
+				expect(visibleModes(rows)).toEqual(modeShown("INSERT"));
 			});
 
 			it.each([

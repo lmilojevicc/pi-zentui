@@ -656,10 +656,8 @@ line.
 
 Built-ins are `$model`, `$model_id`, `$model_name`, `$provider`, `$thinking`,
 `$fast_mode`, `$session_name`, `$turn_duration`, `$cost`, `$context`, `$cache_hit`,
-`$codex_quota`, `$editor_mode`, `$cwd`, `$git_branch`, `$git_status`, `$tokens`, `$input_tokens`,
-and `$output_tokens`. `$editor_mode` is the current mode of a modal editor that
-exposes `getMode()` (for example `NORMAL`, `INSERT`, `VISUAL`, `V-LINE`, or `EX`);
-it is empty otherwise and appears only where a template references it. `$turn_duration` is current/completed interaction time,
+`$codex_quota`, `$cwd`, `$git_branch`, `$git_status`, `$tokens`, `$input_tokens`,
+and `$output_tokens`. `$turn_duration` is current/completed interaction time,
 not total session duration. Existing path, context, separator and color
 preferences still apply. `$sep` (alias `$separator`) uses the configured
 Minimalist dash/dot separator. `$join_sep` (or `${join_sep}`) joins only populated
@@ -1185,12 +1183,52 @@ modal editors such as [`pi-vim`](https://github.com/lajarre/pi-vim) to keep thei
 while Zentui renders any of its Editor styles. Load `pi-vim` before `pi-zentui`; `pi-vim` does not
 wrap an existing editor factory, so the reverse order replaces Zentui's Editor.
 
-Opencode, copy-friendly, and Accent Rail show the recognized mode beside their metadata. Minimalist
-removes the native label and shows the mode only where a slot references `$editor_mode`, for
-example `"bottomRight": "$cwd$join_sep$editor_mode"`. Pending commands (`2d_`, `:w_`) are not
-repeated. Labels sharing a scroll indicator keep the Zentui style and viewport counts. Unknown or
-malformed predecessor frames fail open and remain untouched rather than being parsed as native
-editor chrome.
+Opencode, copy-friendly, and Accent Rail show the recognized mode beside their metadata. Pending
+commands (`2d_`, `:w_`) are not repeated. Labels sharing a scroll indicator or the slash-command
+menu keep the Zentui style and viewport counts. Unknown or malformed predecessor frames fail open
+and remain untouched rather than being parsed as native editor chrome.
+
+Minimalist removes the native label without adding a mode of its own. pi-vim emits
+`pi-vim:mode-change` on `pi.events`, so a small user extension can publish the mode as a
+[custom value](#minimalist-metadata-templates-and-custom-values):
+
+```typescript
+// ~/.pi/agent/extensions/vim-mode-for-zentui.ts
+const KEY = "pi-vim:mode";
+const LABELS: Record<string, string> = {
+	insert: "INSERT",
+	normal: "NORMAL",
+	visual: "VISUAL",
+	"visual-line": "V-LINE",
+};
+
+export default function (pi: any) {
+	let mode = "insert"; // pi-vim starts in Insert and emits no event for it
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	const publish = (attempt = 0) => {
+		clearTimeout(retry);
+		const probe = { supported: false, active: false, key: KEY };
+		pi.events.emit("zentui:variable-capability", probe);
+		if (probe.active) pi.events.emit("zentui:variable", { key: KEY, text: LABELS[mode] ?? mode });
+		// Startup probes can precede the first safe editor render.
+		else if (attempt < 20) retry = setTimeout(() => publish(attempt + 1), 250);
+	};
+	pi.events.on("pi-vim:mode-change", (event: { mode: string }) => {
+		mode = event.mode;
+		publish();
+	});
+	pi.on("session_start", () => publish());
+	pi.on("session_shutdown", () => {
+		clearTimeout(retry);
+		pi.events.emit("zentui:variable", { key: KEY, text: undefined });
+	});
+}
+```
+
+Then alias and place it, for example
+`"variables": { "vi_mode": "pi-vim:mode" }` with `"bottomRight": "$cwd$join_sep($vi_mode)"`.
+`vim_mode` is a reserved OMP host variable, so pick another alias name. pi-vim reports EX command
+entry as Normal, so this value never shows `EX`.
 
 ## Oh My Pi compatibility
 

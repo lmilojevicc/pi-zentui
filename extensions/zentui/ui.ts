@@ -862,7 +862,7 @@ function vimModeColor(mode: string): string {
 }
 
 /** Styled mode of an editor exposing `getMode()`, preferring the label it displayed. */
-function readEditorMode(
+function readVimStatus(
 	editor: WrappedEditor,
 	uiTheme: Theme,
 	rendered?: string[],
@@ -872,16 +872,8 @@ function readEditorMode(
 	if (typeof mode !== "string") return undefined;
 	const normalized = mode.trim();
 	if (!normalized) return undefined;
-	return safeThemeFg(uiTheme, vimModeColor(normalized), displayedMode ?? vimModeLabel(normalized));
-}
-
-function readVimStatus(
-	editor: WrappedEditor,
-	uiTheme: Theme,
-	rendered?: string[],
-): string | undefined {
-	const mode = readEditorMode(editor, uiTheme, rendered);
-	return mode ? `${mode} ` : undefined;
+	const label = `${displayedMode ?? vimModeLabel(normalized)} `;
+	return safeThemeFg(uiTheme, vimModeColor(normalized), label);
 }
 
 function renderAccentRailFrameFromBase({
@@ -995,10 +987,7 @@ function renderMinimalistFrameFromBase({
 					autocompleteCapture?.compatible),
 			),
 	);
-	const metadata = {
-		...getMetadata(),
-		editorMode: readEditorMode(autocompleteSource as WrappedEditor, uiTheme, baseRendered),
-	};
+	const metadata = getMetadata();
 	const lines = renderMinimalistFrame({
 		width,
 		editorLines,
