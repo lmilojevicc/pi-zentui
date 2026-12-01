@@ -1176,6 +1176,60 @@ Pi 0.84 adds a native fullscreen TUI with sticky Editor and Footer plus an indep
 
 Save this in Pi's `~/.pi/agent/settings.json`, select fullscreen in Pi's `/settings`, or use `--tui-mode fullscreen`. Zentui does not enable it automatically. Pi owns layout and scrolling while Zentui supplies configured components. Zentui requires Pi 1.0.0 or newer.
 
+## Pi editor-extension compatibility
+
+Zentui wraps the editor factory that is active when its `session_start` handler runs. This allows
+modal editors such as [`pi-vim`](https://github.com/lajarre/pi-vim) to keep their input behavior
+while Zentui renders any of its Editor styles. Load `pi-vim` before `pi-zentui`; `pi-vim` does not
+wrap an existing editor factory, so the reverse order replaces Zentui's Editor.
+
+Opencode, copy-friendly, and Accent Rail show the recognized mode beside their metadata. Pending
+commands (`2d_`, `:w_`) are not repeated. Labels sharing a scroll indicator or the slash-command
+menu keep the Zentui style and viewport counts. Unknown or malformed predecessor frames fail open
+and remain untouched rather than being parsed as native editor chrome.
+
+Minimalist removes the native label without adding a mode of its own. pi-vim emits
+`pi-vim:mode-change` on `pi.events`, so a small user extension can publish the mode as a
+[custom value](#minimalist-metadata-templates-and-custom-values):
+
+```typescript
+// ~/.pi/agent/extensions/vim-mode-for-zentui.ts
+const KEY = "pi-vim:mode";
+const LABELS: Record<string, string> = {
+	insert: "INSERT",
+	normal: "NORMAL",
+	visual: "VISUAL",
+	"visual-line": "V-LINE",
+};
+
+export default function (pi: any) {
+	let mode = "insert"; // pi-vim starts in Insert and emits no event for it
+	let retry: ReturnType<typeof setTimeout> | undefined;
+	const publish = (attempt = 0) => {
+		clearTimeout(retry);
+		const probe = { supported: false, active: false, key: KEY };
+		pi.events.emit("zentui:variable-capability", probe);
+		if (probe.active) pi.events.emit("zentui:variable", { key: KEY, text: LABELS[mode] ?? mode });
+		// Startup probes can precede the first safe editor render.
+		else if (attempt < 20) retry = setTimeout(() => publish(attempt + 1), 250);
+	};
+	pi.events.on("pi-vim:mode-change", (event: { mode: string }) => {
+		mode = event.mode;
+		publish();
+	});
+	pi.on("session_start", () => publish());
+	pi.on("session_shutdown", () => {
+		clearTimeout(retry);
+		pi.events.emit("zentui:variable", { key: KEY, text: undefined });
+	});
+}
+```
+
+Then alias and place it, for example
+`"variables": { "vi_mode": "pi-vim:mode" }` with `"bottomRight": "$cwd$join_sep($vi_mode)"`.
+`vim_mode` is a reserved OMP host variable, so pick another alias name. pi-vim reports EX command
+entry as Normal, so this value never shows `EX`.
+
 ## Oh My Pi compatibility
 
 OMP 18.4.10+ uses `omp.ts` as a deliberately focused skin for **Editor, User messages, and Statusline only**. `/zentui` defaults to Editor and cycles through those three sections; `/zentui statusline` opens the canonical Footer owner. Footer-local Segments/Git controls and three-owner presets remain available. Working, thinking, selectors, turn summaries, and all-owner migration remain OMP-owned; their saved values are ignored by the focused runtime without being rewritten. Pi's full component set is unchanged.
