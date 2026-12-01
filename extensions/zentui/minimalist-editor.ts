@@ -74,7 +74,8 @@ export type MinimalistEditorMetadata = {
 	contextWindow?: number;
 	cacheHitRate?: number;
 	sessionName?: string;
-	vimStatus?: string;
+	/** Styled mode of a modal editor (for example pi-vim); rendered only via `$editor_mode`. */
+	editorMode?: string;
 	agentDurationMs?: number;
 	agentActive?: boolean;
 	/** Controller-gated border content; never resolve canonical placement in the renderer. */
@@ -396,7 +397,7 @@ function renderBottomRight(
 	config: ZentuiConfig,
 ): string {
 	const cwd = sanitizeEditorMetadataText(minimalistCwdLabel(metadata, config));
-	const renderedCwd = cwd
+	return cwd
 		? renderStyleForSource(
 				uiTheme,
 				config.components.editor.colorSource,
@@ -404,7 +405,6 @@ function renderBottomRight(
 				cwd,
 			)
 		: "";
-	return [renderedCwd, metadata.vimStatus].filter(Boolean).join(" · ");
 }
 
 function renderTemplateBuiltin(
@@ -500,6 +500,8 @@ function renderTemplateBuiltin(
 			break;
 		case "codex_quota":
 			return renderCodexQuota(metadata.codexQuota, uiTheme, config, "editor");
+		case "editor_mode":
+			return metadata.editorMode ?? "";
 		case "sep":
 		case "separator":
 			return renderBorder(style.separator === "dot" ? " · " : " – ");

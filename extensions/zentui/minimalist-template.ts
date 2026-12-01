@@ -33,6 +33,7 @@ export const MINIMALIST_BUILTIN_VARIABLES = [
 	"context",
 	"cache_hit",
 	"codex_quota",
+	"editor_mode",
 	"cwd",
 	"git_branch",
 	"git_status",

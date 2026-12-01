@@ -656,8 +656,10 @@ line.
 
 Built-ins are `$model`, `$model_id`, `$model_name`, `$provider`, `$thinking`,
 `$fast_mode`, `$session_name`, `$turn_duration`, `$cost`, `$context`, `$cache_hit`,
-`$codex_quota`, `$cwd`, `$git_branch`, `$git_status`, `$tokens`, `$input_tokens`,
-and `$output_tokens`. `$turn_duration` is current/completed interaction time,
+`$codex_quota`, `$editor_mode`, `$cwd`, `$git_branch`, `$git_status`, `$tokens`, `$input_tokens`,
+and `$output_tokens`. `$editor_mode` is the current mode of a modal editor that
+exposes `getMode()` (for example `NORMAL`, `INSERT`, `VISUAL`, `V-LINE`, or `EX`);
+it is empty otherwise and appears only where a template references it. `$turn_duration` is current/completed interaction time,
 not total session duration. Existing path, context, separator and color
 preferences still apply. `$sep` (alias `$separator`) uses the configured
 Minimalist dash/dot separator. `$join_sep` (or `${join_sep}`) joins only populated
@@ -1183,8 +1185,12 @@ modal editors such as [`pi-vim`](https://github.com/lajarre/pi-vim) to keep thei
 while Zentui renders any of its Editor styles. Load `pi-vim` before `pi-zentui`; `pi-vim` does not
 wrap an existing editor factory, so the reverse order replaces Zentui's Editor.
 
-Recognized Vim modes remain visible in the selected Zentui style. Unknown or malformed predecessor
-frames fail open and remain untouched rather than being parsed as native editor chrome.
+Opencode, copy-friendly, and Accent Rail show the recognized mode beside their metadata. Minimalist
+removes the native label and shows the mode only where a slot references `$editor_mode`, for
+example `"bottomRight": "$cwd$join_sep$editor_mode"`. Pending commands (`2d_`, `:w_`) are not
+repeated. Labels sharing a scroll indicator keep the Zentui style and viewport counts. Unknown or
+malformed predecessor frames fail open and remain untouched rather than being parsed as native
+editor chrome.
 
 ## Oh My Pi compatibility
 

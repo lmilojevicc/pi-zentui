@@ -545,19 +545,40 @@ function vimModeLabel(mode: string): string {
 	return mode.trim().toLowerCase() === "visual-line" ? "V-LINE" : mode.trim().toUpperCase();
 }
 
-const VIM_MODE_LABEL = "(INSERT|NORMAL|VISUAL|V-LINE|EX|REPLACE)(?: [^─]*_)?";
-const VIM_BOTTOM_BORDER_LABEL = new RegExp(`^─+ ${VIM_MODE_LABEL} $`);
-const VIM_TOP_BORDER_LABEL = new RegExp(`^ ${VIM_MODE_LABEL} ─+$`);
+// Modal-editor labels spliced into a native border edge, e.g. ` NORMAL `, ` V-LINE `,
+// or ` EX :w_ `. The pending-command tail is recognized but never displayed.
+const MODE_LABEL = "(INSERT|NORMAL|VISUAL|V-LINE|EX)(?: [^─]*_)?";
+const MODE_LABEL_AT_END = new RegExp(` ${MODE_LABEL} $`);
+const MODE_LABEL_AT_START = new RegExp(`^ ${MODE_LABEL} `);
 
-function vimBorderMode(line: string): string | undefined {
+/** A mode label on a border edge, plus the border with the label cells restored to dashes. */
+function borderModeLabel(line: string): { mode: string; border: string } | undefined {
 	const plain = ansiStrippedText(line);
-	return (VIM_BOTTOM_BORDER_LABEL.exec(plain) ?? VIM_TOP_BORDER_LABEL.exec(plain))?.[1];
+	// The label replaces border cells; a row without any border cell is never a border.
+	if (!plain.includes("─")) return undefined;
+	const end = MODE_LABEL_AT_END.exec(plain);
+	if (end?.[1]) {
+		return {
+			mode: end[1],
+			border: plain.slice(0, end.index) + "─".repeat(visibleWidth(end[0])),
+		};
+	}
+	const start = MODE_LABEL_AT_START.exec(plain);
+	if (start?.[1]) {
+		return {
+			mode: start[1],
+			border: "─".repeat(visibleWidth(start[0])) + plain.slice(start[0].length),
+		};
+	}
+	return undefined;
 }
 
-function hasVimMode(editor: AutocompleteEditorInternals, line: string): boolean {
-	return (
-		typeof (editor as WrappedEditor).getMode === "function" && vimBorderMode(line) !== undefined
-	);
+function vimBorderMode(line: string): string | undefined {
+	const label = borderModeLabel(line);
+	return label &&
+		(parseEditorBorder(label.border, "above") ?? parseEditorBorder(label.border, "below"))
+		? label.mode
+		: undefined;
 }
 
 function parseBaseEditorBorder(
@@ -565,7 +586,11 @@ function parseBaseEditorBorder(
 	line: string,
 	direction: keyof ViewportCounts,
 ): { count?: string } | undefined {
-	return parseEditorBorder(line, direction) ?? (hasVimMode(source, line) ? {} : undefined);
+	const native = parseEditorBorder(line, direction);
+	if (native || typeof (source as WrappedEditor).getMode !== "function") return native;
+	// Keep viewport counts when a modal editor spliced its label into a scroll indicator.
+	const label = borderModeLabel(line);
+	return label ? parseEditorBorder(label.border, direction) : undefined;
 }
 
 function renderEditorBorder(
@@ -816,13 +841,16 @@ function vimModeColor(mode: string): string {
 		case "replace":
 			return "error";
 		case "visual":
+		case "v-line":
+		case "visual-line":
 			return "syntaxKeyword";
 		default:
 			return "muted";
 	}
 }
 
-function readVimStatus(
+/** Styled mode of an editor exposing `getMode()`, preferring the label it displayed. */
+function readEditorMode(
 	editor: WrappedEditor,
 	uiTheme: Theme,
 	rendered?: string[],
@@ -832,8 +860,16 @@ function readVimStatus(
 	if (typeof mode !== "string") return undefined;
 	const normalized = mode.trim();
 	if (!normalized) return undefined;
-	const label = `${displayedMode ?? vimModeLabel(normalized)} `;
-	return safeThemeFg(uiTheme, vimModeColor(normalized), label);
+	return safeThemeFg(uiTheme, vimModeColor(normalized), displayedMode ?? vimModeLabel(normalized));
+}
+
+function readVimStatus(
+	editor: WrappedEditor,
+	uiTheme: Theme,
+	rendered?: string[],
+): string | undefined {
+	const mode = readEditorMode(editor, uiTheme, rendered);
+	return mode ? `${mode} ` : undefined;
 }
 
 function renderAccentRailFrameFromBase({
@@ -949,7 +985,7 @@ function renderMinimalistFrameFromBase({
 	);
 	const metadata = {
 		...getMetadata(),
-		vimStatus: readVimStatus(autocompleteSource as WrappedEditor, uiTheme, baseRendered),
+		editorMode: readEditorMode(autocompleteSource as WrappedEditor, uiTheme, baseRendered),
 	};
 	const lines = renderMinimalistFrame({
 		width,

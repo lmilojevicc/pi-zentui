@@ -4907,14 +4907,26 @@ describe("Pi docs compliance", () => {
 				initialLabel: string,
 				nativeTop = true,
 				topLabel = false,
+				scroll = false,
+				formats: Record<string, string> = { bottomRight: "$cwd$join_sep$editor_mode" },
 			) {
 				const config = mergeConfig(
 					{
 						icons: { mode: "nerd", editorPrompt: ">" },
-						components: { editor: { enabled: true, style, colorSource: "theme" } },
+						components: {
+							editor: {
+								enabled: true,
+								style,
+								colorSource: "theme",
+								styles: { minimalist: { formats } },
+							},
+						},
 					},
 					{},
 				);
+				// pi-tui scroll indicator, before pi-vim splices its label over border cells.
+				const border = (cells: number, arrow: string) =>
+					scroll ? `─── ${arrow} 3 more ${"─".repeat(cells)}`.slice(0, cells) : "─".repeat(cells);
 				let mode = initialMode;
 				let label = initialLabel;
 				let text = "draft";
@@ -4933,11 +4945,13 @@ describe("Pi docs compliance", () => {
 							// All fixture labels are ASCII; the narrow case has no pending command.
 							const fitted = label.slice(0, width);
 							const top = topLabel
-								? `\x1b[7m${fitted}\x1b[27m${"─".repeat(width - fitted.length)}`
-								: (nativeTop ? "─" : "=").repeat(width);
+								? `\x1b[7m${fitted}\x1b[27m${border(width - fitted.length, "↑")}`
+								: nativeTop
+									? "─".repeat(width)
+									: "=".repeat(width);
 							const bottom = topLabel
 								? "─".repeat(width)
-								: "─".repeat(width - fitted.length) + `\x1b[7m${fitted}\x1b[27m`;
+								: border(width - fitted.length, "↓") + `\x1b[7m${fitted}\x1b[27m`;
 							lastRows = [top, text.slice(0, width), bottom];
 							return [...lastRows];
 						},
@@ -4974,7 +4988,6 @@ describe("Pi docs compliance", () => {
 				["visual", " VISUAL ", "VISUAL"],
 				["visual-line", " V-LINE ", "V-LINE"],
 				["normal", " EX :set number_ ", "EX"],
-				["replace", " REPLACE ", "REPLACE"],
 			])("restyles %s / %j without retaining the native label row", (mode, label, expected) => {
 				const { editor, lastRows } = setup(mode, label);
 				const lines = editor.render(80);
@@ -4993,6 +5006,33 @@ describe("Pi docs compliance", () => {
 					visibleModes(lines).map((word) => (word === "VISUAL-LINE" ? "V-LINE" : word)),
 				).toEqual([expected]);
 			});
+
+			it.each([false, true])(
+				"keeps the style when the label shares a scroll indicator (top=%s)",
+				(topLabel) => {
+					const { editor, lastRows } = setup("normal", " NORMAL ", true, topLabel, true);
+					const lines = editor.render(80);
+					expect(lines).not.toEqual(lastRows());
+					expect(lines).not.toContain(lastRows()[topLabel ? 0 : 2]);
+					expect(visibleModes(lines)).toEqual(["NORMAL"]);
+				},
+			);
+
+			it("ignores mode-like editor text that is not a border", () => {
+				const { editor } = setup("insert", " INSERT ");
+				editor.setText(" NORMAL ");
+				// The body keeps its text; only INSERT is reported as the mode.
+				expect(visibleModes(editor.render(80)).sort()).toEqual(["INSERT", "NORMAL"]);
+			});
+
+			if (style === "minimalist") {
+				it("shows the mode only where a template references $editor_mode", () => {
+					const { editor, lastRows } = setup("normal", " NORMAL ", true, false, false, {});
+					const lines = editor.render(80);
+					expect(lines).not.toContain(lastRows().at(-1));
+					expect(visibleModes(lines)).toEqual([]);
+				});
+			}
 
 			it("restyles a top-left mode label", () => {
 				const { editor, lastRows } = setup("normal", " NORMAL ", true, true);
