@@ -146,8 +146,9 @@ and unrelated surfaces remain unchanged.
 | `showTruncationHints`     | false    | optional backend truncation hints |
 
 **Bash command preview** in `/zentui tool-display` limits how many command lines
-a collapsed Bash call shows; each line is cut at the current pane width, and `…`
-marks hidden text. Press Ctrl+O (or your configured tool expansion key) to see the
+a collapsed Bash call shows; each line is cut at the current pane width, marked by a
+muted ` …`. Hidden lines are counted on a row of their own,
+`⎿  +N lines (Ctrl+O to expand)`, shortened to `+N lines` or `+N` in narrow panes. Press Ctrl+O (or your configured tool expansion key) to see the
 rest. Bash output has its own settings.
 
 Finite numbers are floored and clamped; invalid values use defaults (preset

@@ -99,7 +99,8 @@ export function boundedComponent(component: Component, safetyRows: number): Comp
  * Collapsed Bash command rows: at most `limit` command lines, each cut at the pane width.
  * Cutting lines rather than keeping the first wrapped rows matters because Pi wraps at
  * word boundaries: a long first word (a path, URL, or heredoc body) would otherwise move
- * to a hidden row and leave only `$ echo…` visible.
+ * to a hidden row and leave only `$ echo…` visible. Hidden lines get a row of their own
+ * under the kept ones.
  */
 export function bashCommandPreview(
 	text: string,
@@ -109,13 +110,35 @@ export function bashCommandPreview(
 ): string[] {
 	if (width <= 0 || limit <= 0) return [];
 	const lines = text.replace(/\t/g, "   ").split("\n");
-	const shown = lines.slice(0, limit);
-	return shown.map((line, index) => {
-		const more = index === shown.length - 1 && lines.length > shown.length;
-		if (!more && visibleWidth(line) <= width) return line;
-		const kept = truncateToWidth(line.trimEnd(), width - 1, "");
-		return `${kept}${theme.fg("muted", "…")}`;
+	const shown = lines.slice(0, limit).map((line) => {
+		if (visibleWidth(line) <= width) return line;
+		const marker = width > 4 ? " …" : "…";
+		// pi-tui closes a cut with a full reset (ESC[0m), which would also clear the tool
+		// row's background behind the marker. The painter only sets foregrounds, so
+		// closing the foreground is enough.
+		const kept = truncateToWidth(line.trimEnd(), width - visibleWidth(marker), "").replace(
+			/\x1b\[0m$/,
+			"\x1b[39m",
+		);
+		return `${kept}${theme.fg("muted", marker)}`;
 	});
+	const hidden = lines.length - shown.length;
+	return hidden > 0 ? [...shown, hiddenLinesRow(hidden, width, theme)] : shown;
+}
+/**
+ * The row under a collapsed command that counts hidden lines: `  ⎿  +3 lines (Ctrl+O to
+ * expand)`, shortened to `+3 lines` and `+3` as the pane narrows. The hook is dim and the
+ * count muted, like Pi's own key hints.
+ */
+function hiddenLinesRow(hidden: number, width: number, theme: Pick<Theme, "fg">): string {
+	const hook = "  ⎿  ";
+	const count = `+${hidden}`;
+	const label = `${count} ${hidden === 1 ? "line" : "lines"}`;
+	for (const text of [`${label} (Ctrl+O to expand)`, label, count]) {
+		if (visibleWidth(hook) + visibleWidth(text) <= width)
+			return theme.fg("dim", hook) + theme.fg("muted", text);
+	}
+	return theme.fg("muted", count.slice(0, width));
 }
 function displayCallInput(
 	name: string,
