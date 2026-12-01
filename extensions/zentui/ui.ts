@@ -257,6 +257,7 @@ function autocompleteCount(
 		const paddingX = nativeHorizontalPadding(source, baseWidth);
 		const leftPadding = " ".repeat(paddingX);
 		const suffix = baseRendered.slice(-capture.rows.length);
+		const modal = typeof (source as WrappedEditor).getMode === "function";
 		if (
 			!suffix.every((line, index) => {
 				const captured = capture.rows[index];
@@ -265,7 +266,9 @@ function autocompleteCount(
 				return (
 					captured !== undefined &&
 					(line === captured ||
-						stripNativeRightPadding(unpadded) === stripNativeRightPadding(captured))
+						stripNativeRightPadding(unpadded) === stripNativeRightPadding(captured) ||
+						// A modal editor labels the last rendered row, which is the menu's last row.
+						(modal && index === suffix.length - 1 && isModeLabelledRow(unpadded, captured)))
 				);
 			})
 		)
@@ -571,6 +574,15 @@ function borderModeLabel(line: string): { mode: string; border: string } | undef
 		};
 	}
 	return undefined;
+}
+
+/** `line` is `captured`, truncated where needed, with a mode label written over its end. */
+function isModeLabelledRow(line: string, captured: string): boolean {
+	const plain = ansiStrippedText(line);
+	const label = MODE_LABEL_AT_END.exec(plain);
+	if (!label) return false;
+	const kept = stripNativeRightPadding(plain.slice(0, label.index));
+	return stripNativeRightPadding(ansiStrippedText(captured)).startsWith(kept);
 }
 
 function vimBorderMode(line: string): string | undefined {

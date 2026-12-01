@@ -5018,6 +5018,58 @@ describe("Pi docs compliance", () => {
 				},
 			);
 
+			it("keeps the style while the slash-command menu carries the label", () => {
+				const menu = ["→ settings   Open settings menu", "  model      Select model", "  (1/42)"];
+				let rows: string[] = [];
+				const editor = new WrappedPolishedEditor(
+					{
+						autocompleteList: { render: (_width: number) => [...menu] },
+						isShowingAutocomplete: () => true,
+						render(width: number) {
+							const raw = [
+								"─".repeat(width),
+								"/",
+								"─".repeat(width),
+								...(this.autocompleteList?.render(width) ?? []),
+							];
+							// pi-vim labels the last rendered row, here the menu's count row.
+							const last = raw.at(-1) ?? "";
+							raw[raw.length - 1] = last.padEnd(width - 8).slice(0, width - 8) + " INSERT ";
+							rows = raw;
+							return [...raw];
+						},
+						invalidate() {},
+						handleInput() {},
+						getMode: () => "insert",
+						getText: () => "/",
+						setText() {},
+					},
+					makeTheme(),
+					() =>
+						mergeConfig(
+							{
+								components: {
+									editor: {
+										enabled: true,
+										style,
+										colorSource: "theme",
+										styles: { minimalist: { formats: { bottomRight: "$editor_mode" } } },
+									},
+								},
+							},
+							{},
+						),
+					() => ({ modelLabel: "model", providerLabel: "provider" }),
+					() => "off",
+				);
+				const lines = editor.render(80);
+				expect(lines).not.toEqual(rows);
+				expect(lines).not.toContain(rows.at(-1));
+				const plain = lines.map(stripPromptMarks).join("\n");
+				expect(plain).toContain("Open settings menu");
+				expect(visibleModes(lines)).toEqual(["INSERT"]);
+			});
+
 			it("ignores mode-like editor text that is not a border", () => {
 				const { editor } = setup("insert", " INSERT ");
 				editor.setText(" NORMAL ");
