@@ -95,6 +95,28 @@ export function boundedComponent(component: Component, safetyRows: number): Comp
 		},
 	};
 }
+/**
+ * Collapsed Bash command rows: at most `limit` command lines, each cut at the pane width.
+ * Cutting lines rather than keeping the first wrapped rows matters because Pi wraps at
+ * word boundaries: a long first word (a path, URL, or heredoc body) would otherwise move
+ * to a hidden row and leave only `$ echo…` visible.
+ */
+export function bashCommandPreview(
+	text: string,
+	limit: number,
+	width: number,
+	theme: Pick<Theme, "fg">,
+): string[] {
+	if (width <= 0 || limit <= 0) return [];
+	const lines = text.replace(/\t/g, "   ").split("\n");
+	const shown = lines.slice(0, limit);
+	return shown.map((line, index) => {
+		const more = index === shown.length - 1 && lines.length > shown.length;
+		if (!more && visibleWidth(line) <= width) return line;
+		const kept = truncateToWidth(line.trimEnd(), width - 1, "");
+		return `${kept}${theme.fg("muted", "…")}`;
+	});
+}
 function displayCallInput(
 	name: string,
 	args: unknown,
@@ -230,7 +252,8 @@ export function createToolDisplayRenderers(
 					case "bash": {
 						if (callCapped)
 							input.command = `${typeof input.command === "string" ? input.command : ""} … (call preview capped)`;
-						const call = boundedComponent(progress.renderCall(input, theme, ctx), 20000);
+						const source = progress.renderCall(input, theme, ctx);
+						const call = boundedComponent(source, 20000);
 						const limit = getConfig().bashCommandPreviewLines;
 						if (ctx.expanded || !limit) return call;
 						return {
@@ -239,8 +262,7 @@ export function createToolDisplayRenderers(
 								const width = safeWidth(rawWidth);
 								const rows = call.render(width);
 								if (rows.length <= limit) return rows;
-								const last = truncateToWidth(rows[limit - 1].trimEnd(), width - 1, "");
-								return [...rows.slice(0, limit - 1), last + theme.fg("muted", "…")];
+								return bashCommandPreview(source.getText(), limit, width, theme);
 							},
 						};
 					}

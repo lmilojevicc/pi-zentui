@@ -1089,7 +1089,8 @@ const toolDisplayOptions: Array<{
 	{
 		key: "bashCommandPreviewLines",
 		label: "Bash command preview",
-		description: "Maximum rows at the current pane width. Zero shows the full command.",
+		description:
+			"Collapsed command lines, each cut at the pane width. Zero shows the full command.",
 		values: ["0", "1", "2", "3", "5", "10"],
 	},
 	{

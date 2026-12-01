@@ -39,6 +39,10 @@ export class PresentationText extends Text {
 		this.source = text;
 		super.setText(text);
 	}
+	/** The styled source text, before wrapping. */
+	getText(): string {
+		return this.source;
+	}
 	setSafetyRows(rows: number): void {
 		const next = Math.max(1, Math.min(20_000, rows));
 		if (next === this.safetyRows) return;

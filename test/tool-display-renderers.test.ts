@@ -141,6 +141,37 @@ describe("tool-display/renderers", () => {
 		expect(plain(row.render(110))).toBe(collapsed);
 		controller.dispose();
 	});
+	it("cuts a long single-line Bash command at the pane width instead of hiding a wrapped word", () => {
+		initTheme("dark", false);
+		const controller = createToolDisplayController(
+			{
+				getAllTools: () => [
+					{ name: "bash", sourceInfo: { source: "builtin", path: "builtin:bash" } },
+				],
+			},
+			() => normalizeToolDisplayConfig({ enabled: true }),
+			{ nativeRenderers: {} },
+		);
+		const row = new ToolExecutionComponent(
+			"bash",
+			"long-word",
+			{ command: `echo ${"x".repeat(150)}` },
+			{ showImages: false },
+			controller.resolver("bash", () => undefined),
+			{ requestRender() {} } as unknown as TUI,
+			"/sandbox",
+		);
+		row.updateResult({ ...result(""), isError: false });
+		const lines = row.render(60);
+		const command =
+			plain(lines)
+				.split("\n")
+				.find((line) => line.includes("$ echo")) ?? "";
+		expect(command).toMatch(/\$ echo x{40,}…/);
+		expect(plain(lines)).not.toContain("$ echo…");
+		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
+		controller.dispose();
+	});
 	it("F7 native read preview retains complete upstream word-wrap output", () => {
 		const renderer = createToolDisplayRenderers("read", () =>
 			normalizeToolDisplayConfig({ enabled: true, readOutputMode: "preview", previewLines: 1 }),
