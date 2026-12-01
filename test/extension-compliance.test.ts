@@ -4899,51 +4899,141 @@ describe("Pi docs compliance", () => {
 		expect(rendered).toContain("[thinkingText]low");
 	});
 
-	it("delegates vim input and leaves an unrecognized vim frame untouched", () => {
-		const inputs: string[] = [];
-		let text = "hello";
-		let mode = "normal";
-		const base = {
-			render(width: number) {
-				return ["─".repeat(width), text, `${"─".repeat(Math.max(0, width - 8))} NORMAL `];
-			},
-			invalidate() {},
-			handleInput(data: string) {
-				inputs.push(data);
-				if (data === "i") mode = "insert";
-			},
-			getText() {
-				return text;
-			},
-			setText(next: string) {
-				text = next;
-			},
-			getMode() {
-				return mode;
-			},
-		};
-		const editor = new WrappedPolishedEditor(
-			base,
-			makeTaggedTheme(),
-			() => defaultConfig,
-			() => ({ modelLabel: "claude-sonnet", providerLabel: "Anthropic" }),
-			() => "off",
-		);
+	describe.each(["opencode", "opencode-copy-friendly", "minimalist", "accent-rail"] as const)(
+		"wrapped pi-vim bottom label: %s",
+		(style) => {
+			function setup(
+				initialMode: string,
+				initialLabel: string,
+				nativeTop = true,
+				topLabel = false,
+			) {
+				const config = mergeConfig(
+					{
+						icons: { mode: "nerd", editorPrompt: ">" },
+						components: { editor: { enabled: true, style, colorSource: "theme" } },
+					},
+					{},
+				);
+				let mode = initialMode;
+				let label = initialLabel;
+				let text = "draft";
+				let lastRows: string[] = [];
+				const handleInput = vi.fn((key: string) => {
+					if (mode === "normal" && key === "i") {
+						mode = "insert";
+						label = " INSERT ";
+					} else if (mode === "insert") {
+						text += key;
+					}
+				});
+				const editor = new WrappedPolishedEditor(
+					{
+						render(width: number) {
+							// All fixture labels are ASCII; the narrow case has no pending command.
+							const fitted = label.slice(0, width);
+							const top = topLabel
+								? `\x1b[7m${fitted}\x1b[27m${"─".repeat(width - fitted.length)}`
+								: (nativeTop ? "─" : "=").repeat(width);
+							const bottom = topLabel
+								? "─".repeat(width)
+								: "─".repeat(width - fitted.length) + `\x1b[7m${fitted}\x1b[27m`;
+							lastRows = [top, text.slice(0, width), bottom];
+							return [...lastRows];
+						},
+						invalidate() {},
+						handleInput,
+						getMode: () => mode,
+						getText: () => text,
+						setText(next: string) {
+							text = next;
+						},
+					},
+					makeTheme(),
+					() => config,
+					() => ({ modelLabel: "model", providerLabel: "provider" }),
+					() => "off",
+				);
+				return { editor, handleInput, lastRows: () => lastRows };
+			}
 
-		editor.handleInput("i");
-		editor.handleInput("j");
-		editor.handleInput("k");
-		editor.setText("changed");
-		const rendered = editor.render(120).join("\n");
+			function visibleModes(lines: string[]) {
+				return (
+					lines
+						.map(stripPromptMarks)
+						.join("\n")
+						.match(/\b(?:VISUAL-LINE|V-LINE|VISUAL|NORMAL|INSERT|EX|REPLACE)\b/g) ?? []
+				);
+			}
 
-		expect(inputs).toEqual(["i", "j", "k"]);
-		expect(editor.getText()).toBe("changed");
-		expect(rendered).toContain("changed");
-		expect(rendered).toContain("NORMAL");
-		expect(rendered).not.toContain("[success]INSERT");
-		expect(rendered).not.toContain("[accent]claude-sonnet");
-	});
+			it.each([
+				["insert", " INSERT ", "INSERT"],
+				["normal", " NORMAL ", "NORMAL"],
+				["normal", " NORMAL 2d_ ", "NORMAL"],
+				["normal", " NORMAL r_ ", "NORMAL"],
+				["visual", " VISUAL ", "VISUAL"],
+				["visual-line", " V-LINE ", "V-LINE"],
+				["normal", " EX :set number_ ", "EX"],
+				["replace", " REPLACE ", "REPLACE"],
+			])("restyles %s / %j without retaining the native label row", (mode, label, expected) => {
+				const { editor, lastRows } = setup(mode, label);
+				const lines = editor.render(80);
+				const body = lines.map(stripPromptMarks).filter((line) => line.includes("draft"));
+				expect(body).toHaveLength(1);
+				const signature = {
+					opencode: /^│ draft/,
+					"opencode-copy-friendly": /^> draft/,
+					minimalist: /^│ draft.*│$/,
+					"accent-rail": /^▎ draft/,
+				}[style];
+				expect(body[0]).toMatch(signature);
+				expect(lines).not.toContain(lastRows().at(-1));
+				// A style may spell out V-LINE, but must not reduce it to characterwise VISUAL.
+				expect(
+					visibleModes(lines).map((word) => (word === "VISUAL-LINE" ? "V-LINE" : word)),
+				).toEqual([expected]);
+			});
 
+			it("restyles a top-left mode label", () => {
+				const { editor, lastRows } = setup("normal", " NORMAL ", true, true);
+				const lines = editor.render(80);
+				expect(lines.map(stripPromptMarks).join("\n")).toContain("NORMAL");
+				expect(lines).not.toContain(lastRows()[0]);
+			});
+
+			it("delegates input and displays the new mode on the next render", () => {
+				const { editor, handleInput } = setup("normal", " NORMAL ");
+				expect(visibleModes(editor.render(80))).toEqual(["NORMAL"]);
+				editor.handleInput("i");
+				editor.handleInput("x");
+				expect(handleInput.mock.calls).toEqual([["i"], ["x"]]);
+				expect(editor.getText()).toBe("draftx");
+				const rows = editor.render(80);
+				expect(rows.join("\n")).toContain("draftx");
+				expect(visibleModes(rows)).toEqual(["INSERT"]);
+			});
+
+			it.each([
+				[" REVIEW ", true],
+				[" NORMALIZED ", true],
+				[" NORMAL badge ", true],
+				[" NORMAL ", false],
+			] as const)("preserves unowned rows: %j, native top=%s", (label, nativeTop) => {
+				const { editor, lastRows } = setup("normal", label, nativeTop);
+				const rows = editor.render(80);
+				expect(rows).toEqual(lastRows());
+			});
+
+			it("never exceeds the requested cell width", () => {
+				const { editor } = setup("insert", " INSERT ");
+				for (const width of [1, 2, 3, 4, 5, 8, 12, 16]) {
+					const rows = editor.render(width);
+					expect(rows.length).toBeGreaterThan(0);
+					for (const row of rows) expect(visibleWidth(row)).toBeLessThanOrEqual(width);
+				}
+			});
+		},
+	);
 	it("unwraps a branded nested editor without duplicating literal-only metadata", () => {
 		const config = { ...defaultConfig, editorMetadataFormat: "literal-only" };
 		const inner = new PolishedEditor(

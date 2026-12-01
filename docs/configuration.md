@@ -1176,6 +1176,16 @@ Pi 0.84 adds a native fullscreen TUI with sticky Editor and Footer plus an indep
 
 Save this in Pi's `~/.pi/agent/settings.json`, select fullscreen in Pi's `/settings`, or use `--tui-mode fullscreen`. Zentui does not enable it automatically. Pi owns layout and scrolling while Zentui supplies configured components. Zentui requires Pi 1.0.0 or newer.
 
+## Pi editor-extension compatibility
+
+Zentui wraps the editor factory that is active when its `session_start` handler runs. This allows
+modal editors such as [`pi-vim`](https://github.com/lajarre/pi-vim) to keep their input behavior
+while Zentui renders any of its Editor styles. Load `pi-vim` before `pi-zentui`; `pi-vim` does not
+wrap an existing editor factory, so the reverse order replaces Zentui's Editor.
+
+Recognized Vim modes remain visible in the selected Zentui style. Unknown or malformed predecessor
+frames fail open and remain untouched rather than being parsed as native editor chrome.
+
 ## Oh My Pi compatibility
 
 OMP 18.4.10+ uses `omp.ts` as a deliberately focused skin for **Editor, User messages, and Statusline only**. `/zentui` defaults to Editor and cycles through those three sections; `/zentui statusline` opens the canonical Footer owner. Footer-local Segments/Git controls and three-owner presets remain available. Working, thinking, selectors, turn summaries, and all-owner migration remain OMP-owned; their saved values are ignored by the focused runtime without being rewritten. Pi's full component set is unchanged.

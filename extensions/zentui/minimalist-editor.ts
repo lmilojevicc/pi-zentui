@@ -74,6 +74,7 @@ export type MinimalistEditorMetadata = {
 	contextWindow?: number;
 	cacheHitRate?: number;
 	sessionName?: string;
+	vimStatus?: string;
 	agentDurationMs?: number;
 	agentActive?: boolean;
 	/** Controller-gated border content; never resolve canonical placement in the renderer. */
@@ -395,7 +396,7 @@ function renderBottomRight(
 	config: ZentuiConfig,
 ): string {
 	const cwd = sanitizeEditorMetadataText(minimalistCwdLabel(metadata, config));
-	return cwd
+	const renderedCwd = cwd
 		? renderStyleForSource(
 				uiTheme,
 				config.components.editor.colorSource,
@@ -403,6 +404,7 @@ function renderBottomRight(
 				cwd,
 			)
 		: "";
+	return [renderedCwd, metadata.vimStatus].filter(Boolean).join(" · ");
 }
 
 function renderTemplateBuiltin(

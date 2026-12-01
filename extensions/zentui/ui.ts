@@ -174,6 +174,7 @@ type AccentRailFrameAdapterOptions = {
 	autocompleteCapture?: AutocompleteCapture;
 	uiTheme: Theme;
 	config: ZentuiConfig;
+	rightStatus?: string;
 	ownedFrame?: PolishedFrameSplit;
 	trustedBaseFrame?: boolean;
 };
@@ -540,6 +541,33 @@ function parseEditorBorder(
 	return match?.[1] ? { count: match[1] } : undefined;
 }
 
+function vimModeLabel(mode: string): string {
+	return mode.trim().toLowerCase() === "visual-line" ? "V-LINE" : mode.trim().toUpperCase();
+}
+
+const VIM_MODE_LABEL = "(INSERT|NORMAL|VISUAL|V-LINE|EX|REPLACE)(?: [^─]*_)?";
+const VIM_BOTTOM_BORDER_LABEL = new RegExp(`^─+ ${VIM_MODE_LABEL} $`);
+const VIM_TOP_BORDER_LABEL = new RegExp(`^ ${VIM_MODE_LABEL} ─+$`);
+
+function vimBorderMode(line: string): string | undefined {
+	const plain = ansiStrippedText(line);
+	return (VIM_BOTTOM_BORDER_LABEL.exec(plain) ?? VIM_TOP_BORDER_LABEL.exec(plain))?.[1];
+}
+
+function hasVimMode(editor: AutocompleteEditorInternals, line: string): boolean {
+	return (
+		typeof (editor as WrappedEditor).getMode === "function" && vimBorderMode(line) !== undefined
+	);
+}
+
+function parseBaseEditorBorder(
+	source: AutocompleteEditorInternals,
+	line: string,
+	direction: keyof ViewportCounts,
+): { count?: string } | undefined {
+	return parseEditorBorder(line, direction) ?? (hasVimMode(source, line) ? {} : undefined);
+}
+
 function renderEditorBorder(
 	width: number,
 	direction: keyof ViewportCounts,
@@ -655,8 +683,8 @@ function normalizeBaseFrame(
 	if (!autocomplete.known) return undefined;
 	const frame = autocomplete.count > 0 ? baseRendered.slice(0, -autocomplete.count) : baseRendered;
 	if (frame.length < 2) return undefined;
-	const parsedTop = parseEditorBorder(frame[0] ?? "", "above");
-	const parsedBottom = parseEditorBorder(frame.at(-1) ?? "", "below");
+	const parsedTop = parseBaseEditorBorder(source, frame[0] ?? "", "above");
+	const parsedBottom = parseBaseEditorBorder(source, frame.at(-1) ?? "", "below");
 	if (!trustedBaseFrame && (!parsedTop || !parsedBottom)) return undefined;
 	return {
 		editorLines: frame.slice(1, -1),
@@ -794,12 +822,17 @@ function vimModeColor(mode: string): string {
 	}
 }
 
-function readVimStatus(editor: WrappedEditor, uiTheme: Theme): string | undefined {
-	const mode = editor.getMode?.();
+function readVimStatus(
+	editor: WrappedEditor,
+	uiTheme: Theme,
+	rendered?: string[],
+): string | undefined {
+	const displayedMode = rendered?.map(vimBorderMode).findLast(Boolean);
+	const mode = displayedMode ?? editor.getMode?.();
 	if (typeof mode !== "string") return undefined;
 	const normalized = mode.trim();
 	if (!normalized) return undefined;
-	const label = `${normalized.toUpperCase()} `;
+	const label = `${displayedMode ?? vimModeLabel(normalized)} `;
 	return safeThemeFg(uiTheme, vimModeColor(normalized), label);
 }
 
@@ -812,6 +845,7 @@ function renderAccentRailFrameFromBase({
 	autocompleteCapture,
 	uiTheme,
 	config,
+	rightStatus,
 	ownedFrame,
 	trustedBaseFrame = false,
 }: AccentRailFrameAdapterOptions): PolishedFrameResult {
@@ -839,6 +873,7 @@ function renderAccentRailFrameFromBase({
 		editorLines,
 		autocompleteLines,
 		viewport,
+		rightStatus,
 		uiTheme,
 		config,
 	});
@@ -855,6 +890,7 @@ function renderAccentRailFrameFromBase({
 			bodyStart +
 				editorLines.length +
 				(quotaVisible ? 1 : 0) +
+				(rightStatus ? 1 : 0) +
 				(config.components.editor.viewportIndicators && viewport.below ? 1 : 0),
 		),
 	});
@@ -911,7 +947,10 @@ function renderMinimalistFrameFromBase({
 					autocompleteCapture?.compatible),
 			),
 	);
-	const metadata = getMetadata();
+	const metadata = {
+		...getMetadata(),
+		vimStatus: readVimStatus(autocompleteSource as WrappedEditor, uiTheme, baseRendered),
+	};
 	const lines = renderMinimalistFrame({
 		width,
 		editorLines,
@@ -1619,6 +1658,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 						autocompleteCapture: captured.capture,
 						uiTheme: this.uiTheme,
 						config,
+						rightStatus: readVimStatus(this.base, this.uiTheme, captured.value),
 						ownedFrame: provenance.ownedFrame,
 					});
 					if (result.decorated) return result.lines;
@@ -1709,7 +1749,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 					getWorkingLineFrame: () => this.getMinimalistMetadata().workingLineFrame,
 					reportWorkingLineBorder: this.reportWorkingLineBorder,
 					thinkingLevel: this.getThinkingLevel(),
-					rightStatus: readVimStatus(this.base, this.uiTheme),
+					rightStatus: readVimStatus(this.base, this.uiTheme, captured.value),
 					shellMode,
 					ownedFrame: provenance.ownedFrame,
 					borderColor: this.borderColor,

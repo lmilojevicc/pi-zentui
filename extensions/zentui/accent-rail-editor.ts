@@ -30,6 +30,7 @@ export type AccentRailEditorFrameOptions = {
 	editorLines: string[];
 	autocompleteLines?: string[];
 	viewport?: AccentRailViewport;
+	rightStatus?: string;
 	uiTheme: Theme;
 	config: ZentuiConfig;
 };
@@ -58,6 +59,7 @@ export function renderAccentRailEditorFrame({
 	editorLines,
 	autocompleteLines = [],
 	viewport = {},
+	rightStatus,
 	uiTheme,
 	config,
 }: AccentRailEditorFrameOptions): string[] {
@@ -80,11 +82,15 @@ export function renderAccentRailEditorFrame({
 		? viewportLabel("below", viewport.below)
 		: undefined;
 	const quota = renderCodexQuota(codexQuota, uiTheme, config, "editor");
+	const status = rightStatus
+		? `${" ".repeat(Math.max(0, contentWidth - visibleWidth(rightStatus)))}${rightStatus}`
+		: undefined;
 	const rows = [
 		...(above ? [above] : []),
 		...editorLines,
 		...(below ? [below] : []),
 		...(quota && visibleWidth(quota) <= contentWidth ? [quota] : []),
+		...(status ? [status] : []),
 	];
 	const transparent = config.components.editor.styles["accent-rail"].transparent;
 	const surface = rows.map((line) => {
