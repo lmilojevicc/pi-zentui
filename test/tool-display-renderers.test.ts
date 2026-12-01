@@ -13,6 +13,7 @@ import { PendingPreimages } from "../extensions/zentui/tool-display/pending.js";
 import { PresentationText } from "../extensions/zentui/tool-display/presentation-text.js";
 import { normalizeToolDisplayConfig } from "../extensions/zentui/tool-display/presets.js";
 import {
+	bashCommandPreview,
 	boundedComponent,
 	createToolDisplayRenderers,
 	hasOnlyTextContent,
@@ -94,6 +95,101 @@ describe("tool-display/renderers", () => {
 					expect(visibleWidth(line)).toBeLessThanOrEqual(Number.isFinite(width) ? width : 0);
 		},
 	);
+	it("folds a Bash heredoc independently of output and reveals it on tool expansion", () => {
+		initTheme("dark", false);
+		const args = {
+			command:
+				"cat >/dev/null <<'EOF' # \x1b[32mcolored comment\x1b[0m\nfirst body line\nlast body line\nEOF",
+		};
+		let lines: number | undefined;
+		const cfg = () => normalizeToolDisplayConfig({ enabled: true, bashCommandPreviewLines: lines });
+		const controller = createToolDisplayController(
+			{
+				getAllTools: () => [
+					{ name: "bash", sourceInfo: { source: "builtin", path: "builtin:bash" } },
+				],
+			},
+			cfg,
+			{ nativeRenderers: {} },
+		);
+		const row = new ToolExecutionComponent(
+			"bash",
+			"heredoc",
+			args,
+			{ showImages: false },
+			controller.resolver("bash", () => undefined),
+			{ requestRender() {} } as unknown as TUI,
+			"/sandbox",
+		);
+		row.updateResult({ ...result(""), isError: false });
+		const collapsed = plain(row.render(110));
+		expect(collapsed).toContain(
+			"$ cat >/dev/null <<'EOF' # colored comment\n   ⎿  +3 lines (Ctrl+O to expand)",
+		);
+		expect(collapsed).toContain("(no output)");
+		expect(collapsed).not.toContain("body line");
+		const narrow = plain(row.render(36));
+		expect(narrow).toContain("$ cat >/dev/null <<'EOF' # color …");
+		expect(narrow).toContain("⎿  +3 lines (Ctrl+O to expand)");
+		expect(plain(row.render(20))).toMatch(/⎿ {2}\+3 lines$/m);
+		// Too narrow for the label: keep only the count.
+		expect(plain(row.render(12))).toMatch(/⎿ {2}\+3$/m);
+		expect(narrow).not.toMatch(/colored comment|body line|\x1b/);
+		lines = 2;
+		row.invalidate();
+		expect(plain(row.render(110))).toContain("first body line\n   ⎿  +2 lines (Ctrl+O to expand)");
+		lines = undefined;
+		row.setExpanded(true);
+		const expanded = plain(row.render(110));
+		expect(expanded).toContain("first body line\n last body line\n EOF");
+		expect(expanded).toContain("(no output)");
+		expect(expanded).not.toMatch(/…|⎿/);
+		row.setExpanded(false);
+		expect(plain(row.render(110))).toBe(collapsed);
+		controller.dispose();
+	});
+	it("keeps the row background when cutting a coloured Bash command", () => {
+		const fg = { fg: (_token: string, text: string) => `\x1b[90m${text}\x1b[39m` };
+		const [row] = bashCommandPreview(
+			"\x1b[36mecho\x1b[39m \x1b[32m/tmp/a/really/long/path\x1b[39m",
+			1,
+			20,
+			fg,
+		);
+		expect(row).not.toContain("\x1b[0m");
+		expect(visibleWidth(row ?? "")).toBeLessThanOrEqual(20);
+	});
+	it("cuts a long single-line Bash command at the pane width instead of hiding a wrapped word", () => {
+		initTheme("dark", false);
+		const controller = createToolDisplayController(
+			{
+				getAllTools: () => [
+					{ name: "bash", sourceInfo: { source: "builtin", path: "builtin:bash" } },
+				],
+			},
+			() => normalizeToolDisplayConfig({ enabled: true }),
+			{ nativeRenderers: {} },
+		);
+		const row = new ToolExecutionComponent(
+			"bash",
+			"long-word",
+			{ command: `echo ${"x".repeat(150)}` },
+			{ showImages: false },
+			controller.resolver("bash", () => undefined),
+			{ requestRender() {} } as unknown as TUI,
+			"/sandbox",
+		);
+		row.updateResult({ ...result(""), isError: false });
+		const lines = row.render(60);
+		const command =
+			plain(lines)
+				.split("\n")
+				.find((line) => line.includes("$ echo")) ?? "";
+		expect(command).toMatch(/\$ echo x{40,} …/);
+		expect(plain(lines)).not.toContain("$ echo…");
+		for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
+		controller.dispose();
+	});
 	it("F7 native read preview retains complete upstream word-wrap output", () => {
 		const renderer = createToolDisplayRenderers("read", () =>
 			normalizeToolDisplayConfig({ enabled: true, readOutputMode: "preview", previewLines: 1 }),
