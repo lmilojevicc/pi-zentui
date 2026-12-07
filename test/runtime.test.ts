@@ -204,7 +204,7 @@ describe.skipIf(process.platform === "win32")("runtime version probe recovery", 
 			writeFileSync(executable, `#!/bin/sh\n${body}\n`);
 			chmodSync(executable, 0o755);
 		};
-		setExecutable(`echo probe >> "${log}"; /bin/cat "${marker}"`);
+		setExecutable(`echo probe >> "${log}"; cat "${marker}"`);
 		writeFileSync(join(cwd, marker), "v2.0.0");
 		vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
 		const calls = () => {
@@ -264,7 +264,7 @@ describe.skipIf(process.platform === "win32")("runtime version probe recovery", 
 		const f = fixture();
 		let now = 1_000;
 		vi.spyOn(Date, "now").mockImplementation(() => now);
-		f.setExecutable("exec /bin/sleep 10");
+		f.setExecutable("exec sleep 10");
 		const start = performance.now();
 		expect(await readRuntimeInfo(f.cwd)).toMatchObject({ runtime: { version: undefined } });
 		expect(performance.now() - start).toBeGreaterThanOrEqual(2_400);
