@@ -118,12 +118,12 @@ function row(component: Component, label: string): string {
 function focusedRow(component: Component): string {
 	return component.render(200).find((line) => line.startsWith("> ")) ?? "";
 }
-function previewRow(rows: string[], text: string): number {
+function previewRow(rows: readonly string[], text: string): number {
 	const index = rows.findIndex((line) => line.includes(text));
 	if (index < 0) throw new Error(`Could not find preview row containing ${text}`);
 	return index;
 }
-function expectStackedPreview(rows: string[], previewText: string): void {
+function expectStackedPreview(rows: readonly string[], previewText: string): void {
 	const previewIndex = previewRow(rows, previewText);
 	const settingsIndex = rows.findIndex(
 		(line, index) => index > previewIndex && line.startsWith("> "),
@@ -134,7 +134,7 @@ function expectStackedPreview(rows: string[], previewText: string): void {
 	expect(rows[settingsIndex - 1]).toBe("");
 	expect(rows[settingsIndex - 2]).not.toBe("");
 }
-function leadingEmptyRowCount(rows: string[]): number {
+function leadingEmptyRowCount(rows: readonly string[]): number {
 	let count = 0;
 	for (const row of rows.slice(3)) {
 		if (row !== "") break;

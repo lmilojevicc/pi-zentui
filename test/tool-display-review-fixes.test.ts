@@ -17,7 +17,7 @@ import * as bounds from "../extensions/zentui/tool-display/source-bounds.js";
 import { validateReferenceSources } from "./tool-display-reference-provenance.mjs";
 
 const ui = { requestRender() {} } as unknown as TUI;
-const plain = (rows: string[]) =>
+const plain = (rows: readonly string[]) =>
 	rows.map((row) => row.replace(/\x1b\[[0-9;]*m/g, "").trimEnd()).join("\n");
 describe("tool-display independent review regressions", () => {
 	it.each([1, 257])(

@@ -39,7 +39,7 @@ const textResult = {
 	details: undefined,
 };
 const renderOptions = { expanded: false, isPartial: false };
-const plain = (lines: string[]) => lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+const plain = (lines: readonly string[]) => lines.join("\n").replace(/\x1b\[[0-9;]*m/g, "");
 
 describe("tool-display correction regressions", () => {
 	it("F1 invokes predecessor partial/final at callback time with actual per-slot components and invalidation", () => {

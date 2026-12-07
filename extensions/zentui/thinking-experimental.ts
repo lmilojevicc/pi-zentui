@@ -269,7 +269,8 @@ export class ThinkingStepsRows implements Component {
 	private renderNative(width: number): string[] {
 		this.renderedCache = undefined;
 		this.onPresentation?.(false);
-		return this.native.render(width);
+		// Hosts may return a read-only view; callers may mutate the returned array.
+		return [...this.native.render(width)];
 	}
 
 	render(width: number): string[] {
@@ -396,7 +397,7 @@ class FoldContext {
 		return this.allocations.get(section) ?? [];
 	}
 
-	headerRows(width: number): string[] {
+	headerRows(width: number): readonly string[] {
 		this.prepare(width);
 		const text = this.header(this.hidden);
 		if (!this.headerMarkdown) {
@@ -424,7 +425,7 @@ class FoldContext {
 }
 
 class FoldedThinkingSection implements Component {
-	private nativeRows: string[] = [];
+	private nativeRows: readonly string[] = [];
 	private preparedWidth: number | undefined;
 
 	constructor(
@@ -435,7 +436,7 @@ class FoldedThinkingSection implements Component {
 		context.add(this);
 	}
 
-	renderNative(width: number): string[] {
+	renderNative(width: number): readonly string[] {
 		if (this.preparedWidth !== width) {
 			this.nativeRows = this.native.render(width);
 			this.preparedWidth = width;

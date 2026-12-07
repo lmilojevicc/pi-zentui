@@ -33,7 +33,7 @@ function install(style: (typeof styles)[number], getTheme: () => undefined = () 
 	cleanups.push(installUserMessageStyle(getTheme, () => config));
 }
 
-const fullscreenRows = (rows: string[]) =>
+const fullscreenRows = (rows: readonly string[]) =>
 	rows.map((row) => row.replace(FULLSCREEN_ZONE_PREFIX, ""));
 
 describe("user messages in fullscreen mode", () => {

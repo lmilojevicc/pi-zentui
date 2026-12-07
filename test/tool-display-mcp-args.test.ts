@@ -25,7 +25,8 @@ interface DesignCase {
 const design = JSON.parse(
 	readFileSync(new URL("./fixtures/tool-display-mcp-args-design.json", import.meta.url), "utf8"),
 ) as { cases: DesignCase[] };
-const plain = (rows: string[]) => rows.map((row) => row.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
+const plain = (rows: readonly string[]) =>
+	rows.map((row) => row.replace(/\x1b\[[0-9;]*m/g, "").trimEnd());
 const modern =
 	typeof (host as unknown as Record<string, unknown>).createReadToolDefinition === "function";
 

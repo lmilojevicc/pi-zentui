@@ -59,7 +59,7 @@ function event(
 	};
 	return input;
 }
-function cell(rows: string[], text: string) {
+function cell(rows: readonly string[], text: string) {
 	const plain = rows.map(stripVTControlCharacters);
 	const y = plain.findIndex((row) => row.includes(text));
 	expect(y, `missing ${text} in ${plain.join("\n")}`).toBeGreaterThanOrEqual(0);

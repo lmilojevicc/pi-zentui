@@ -71,7 +71,7 @@ function messageWithContent(
 	};
 }
 
-function plain(lines: string[]): string[] {
+function plain(lines: readonly string[]): string[] {
 	return lines.map((line) =>
 		line
 			.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
@@ -840,7 +840,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 				child: Component;
 				onMouse: () => { handled: boolean };
 				handleMouse: () => { handled: boolean };
-				render: (width: number) => string[];
+				render: Component["render"];
 				invalidate: () => void;
 			};
 			installCoalescedThinkingRenderer((_container, children) => {

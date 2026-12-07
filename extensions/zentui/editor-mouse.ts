@@ -12,13 +12,13 @@ export type EditorMouseHandler = (event: EditorMouseEvent) => EditorMouseResult 
 type Cell = { x: number; y: number };
 export type EditorMouseLayout = { body: Cell[]; completion: Cell[] };
 type RowTranslation = { x: number; y: number };
-const layouts = new WeakMap<string[], EditorMouseLayout>();
+const layouts = new WeakMap<readonly string[], EditorMouseLayout>();
 const translations = new WeakMap<string[], Map<number, RowTranslation>>();
 
 /** Record only rows actually emitted, never infer positions from terminal text. */
 export function rememberEditorMouseLayout(
 	lines: string[],
-	baseLines: string[],
+	baseLines: readonly string[],
 	bodyCount: number,
 	completionCount: number,
 	layout: EditorMouseLayout,
@@ -52,7 +52,7 @@ export class EditorMouseForwarder {
 	private pendingBounds?: { width: number; height: number };
 	private captured?: RowTranslation;
 
-	baseRendered(width: number, lines: string[]): string[] {
+	baseRendered<Lines extends readonly string[]>(width: number, lines: Lines): Lines {
 		this.pendingBounds = { width, height: lines.length };
 		return lines;
 	}

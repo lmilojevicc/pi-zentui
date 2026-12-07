@@ -57,7 +57,7 @@ function base(source: ColorSource = "terminal") {
 		config.components[owner].colorSource = source;
 	return config;
 }
-function footer(config: ZentuiConfig): string[] {
+function footer(config: ZentuiConfig): readonly string[] {
 	let factory: Parameters<ExtensionContext["ui"]["setFooter"]>[0];
 	const state = createInitialState(emptyGitStatus());
 	state.branch = "main";

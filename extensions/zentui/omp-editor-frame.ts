@@ -14,7 +14,7 @@ type ComposerApi = {
 	isBuiltinComposerStyle?: (id: string) => boolean;
 };
 const api = PiTui as unknown as ComposerApi;
-const frames = new WeakMap<string[], OmpEditorFrame>();
+const frames = new WeakMap<readonly string[], OmpEditorFrame>();
 
 /** Read unframed rows through OMP's public composer contract; keep native layout/input untouched. */
 export function renderWithOmpEditorFrame(
@@ -143,6 +143,6 @@ export function renderWithOmpEditorFrame(
 }
 
 /** Only rows proven to come from the owned native render have a captured payload. */
-export function getOmpEditorFrame(lines: string[]): OmpEditorFrame | undefined {
+export function getOmpEditorFrame(lines: readonly string[]): OmpEditorFrame | undefined {
 	return frames.get(lines);
 }

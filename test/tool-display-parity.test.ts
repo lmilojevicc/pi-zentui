@@ -130,31 +130,51 @@ const modern =
 // pi-tui 1.5 wraps words without leaving a space or blank row where a wrap lands
 // on whitespace. On those hosts the cards it reflows are compared exactly with
 // a snapshot taken there, and must keep the oracle's words, order and widths.
-// Refresh it with ZENTUI_UPDATE_WRAP_SNAPSHOT=1 on pi-tui 1.5+.
+// Refresh it with ZENTUI_UPDATE_WRAP_SNAPSHOT=1 on a Pi 1.5 host.
 const tuiVersion = String(
 	JSON.parse(
 		readFileSync(new URL("../package.json", import.meta.resolve("@earendil-works/pi-tui")), "utf8"),
 	).version,
 );
 const [tuiMajor, tuiMinor] = tuiVersion.split(".").map(Number);
+// Pi 1.6 highlightCode colors text a grammar leaves unclassified with the theme's
+// `text` token, so cards that show host-highlighted code (`pi`-mode Bash commands,
+// diff bodies) gain foreground SGR there. On those hosts the cards it recolors are
+// compared exactly with a snapshot taken there, and must keep the visible text of
+// the oracle rows (or of the pi-tui 1.5 wrap snapshot, which they also reflow by).
+// Refresh it with ZENTUI_UPDATE_HIGHLIGHT_SNAPSHOT=1 on Pi 1.6+.
+const textDefaultHighlight = major > 1 || (major === 1 && minor >= 6);
 const reflowingWrap = tuiMajor > 1 || (tuiMajor === 1 && tuiMinor >= 5);
 const wrapSnapshotUrl = new URL(
 	"./fixtures/tool-display-parity-pi-tui-1.5-wrap.json.gz",
 	import.meta.url,
 );
-const updateWrapSnapshot = reflowingWrap && process.env.ZENTUI_UPDATE_WRAP_SNAPSHOT === "1";
+const updateWrapSnapshot =
+	reflowingWrap && !textDefaultHighlight && process.env.ZENTUI_UPDATE_WRAP_SNAPSHOT === "1";
 const wrapSnapshot: Record<string, string[]> =
 	reflowingWrap && !updateWrapSnapshot
 		? JSON.parse(gunzipSync(readFileSync(wrapSnapshotUrl)).toString("utf8"))
 		: {};
+const highlightSnapshotUrl = new URL(
+	"./fixtures/tool-display-parity-pi-1.6-highlight.json.gz",
+	import.meta.url,
+);
+const updateHighlightSnapshot =
+	textDefaultHighlight && process.env.ZENTUI_UPDATE_HIGHLIGHT_SNAPSHOT === "1";
+const highlightSnapshot: Record<string, string[]> =
+	textDefaultHighlight && !updateHighlightSnapshot
+		? JSON.parse(gunzipSync(readFileSync(highlightSnapshotUrl)).toString("utf8"))
+		: {};
 const sgrPattern = /\x1b\[[0-9;]*m/g;
-const visibleWords = (rows: string[]) =>
+const visibleWords = (rows: readonly string[]) =>
 	rows
 		.map((row) => row.replace(sgrPattern, ""))
 		.join(" ")
 		.split(/\s+/)
 		.filter(Boolean);
-const visibleWidths = (rows: string[]) => rows.map((row) => row.replace(sgrPattern, "").length);
+const visibleText = (rows: readonly string[]) => rows.map((row) => row.replace(sgrPattern, ""));
+const visibleWidths = (rows: readonly string[]) =>
+	rows.map((row) => row.replace(sgrPattern, "").length);
 
 describe("tool-display pinned complete public-card parity", () => {
 	it("records unchanged upstream provenance and real reference palette", () => {
@@ -347,7 +367,8 @@ describe("tool-display pinned complete public-card parity", () => {
 				tui.setCapabilities({ ...previousCapabilities, trueColor: true });
 				expect(data.provenance.liveTheme.mode).toBe("truecolor");
 				expect(tui.getCapabilities().trueColor).toBe(true);
-				const reflowed: Record<number, string[]> = {};
+				const reflowed: Record<number, readonly string[]> = {};
+				const highlighted: Record<number, readonly string[]> = {};
 				for (const [index, fixture] of data.cases.entries()) {
 					vi.setSystemTime(fixture.clock);
 					host.initTheme(fixture.theme, false);
@@ -451,18 +472,27 @@ describe("tool-display pinned complete public-card parity", () => {
 					if (fixture.elapsed) vi.advanceTimersByTime(fixture.elapsed);
 					const rendered = row.render(fixture.width);
 					const label = `fixture${index} ${fixture.name}/${fixture.theme}/${fixture.width} ${JSON.stringify(fixture.config)}`;
-					if (updateWrapSnapshot) {
-						if (JSON.stringify(rendered) !== JSON.stringify(fixture.rows))
-							reflowed[index] = rendered;
-					} else if (reflowingWrap && wrapSnapshot[index]) {
-						expect(rendered, label).toEqual(wrapSnapshot[index]);
-						expect(visibleWords(rendered), label).toEqual(visibleWords(fixture.rows));
-						expect(rendered.length, label).toBeLessThanOrEqual(fixture.rows.length);
-						expect(Math.max(...visibleWidths(rendered)), label).toBeLessThanOrEqual(
-							Math.max(...visibleWidths(fixture.rows)),
-						);
+					const wrapped = reflowingWrap ? wrapSnapshot[index] : undefined;
+					const baseline = wrapped ?? fixture.rows;
+					if (updateWrapSnapshot || updateHighlightSnapshot) {
+						if (JSON.stringify(rendered) !== JSON.stringify(baseline))
+							(updateHighlightSnapshot ? highlighted : reflowed)[index] = rendered;
 					} else {
-						expect(rendered, label).toEqual(fixture.rows);
+						const highlightedRows = highlightSnapshot[index];
+						if (highlightedRows) {
+							expect(rendered, label).toEqual(highlightedRows);
+							// Highlighting changes foreground SGR only, never text, wrapping or widths.
+							expect(visibleText(rendered), label).toEqual(visibleText(baseline));
+						} else {
+							expect(rendered, label).toEqual(baseline);
+						}
+						if (wrapped) {
+							expect(visibleWords(rendered), label).toEqual(visibleWords(fixture.rows));
+							expect(rendered.length, label).toBeLessThanOrEqual(fixture.rows.length);
+							expect(Math.max(...visibleWidths(rendered)), label).toBeLessThanOrEqual(
+								Math.max(...visibleWidths(fixture.rows)),
+							);
+						}
 					}
 					for (const output of row.render(fixture.width))
 						expect(Buffer.from(output, "utf8").toString("utf8")).toBe(output);
@@ -473,6 +503,8 @@ describe("tool-display pinned complete public-card parity", () => {
 				}
 				if (updateWrapSnapshot)
 					writeFileSync(wrapSnapshotUrl, gzipSync(JSON.stringify(reflowed), { level: 9 }));
+				if (updateHighlightSnapshot)
+					writeFileSync(highlightSnapshotUrl, gzipSync(JSON.stringify(highlighted), { level: 9 }));
 			} finally {
 				tui.setCapabilities(previousCapabilities);
 				vi.useRealTimers();
