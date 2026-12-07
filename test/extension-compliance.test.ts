@@ -1516,7 +1516,7 @@ describe("Pi docs compliance", () => {
 			const command = commands.get("zentui") as {
 				handler(args: string, ctx: unknown): Promise<void>;
 			};
-			const zentuiLayers = (lines: string[]) =>
+			const zentuiLayers = (lines: readonly string[]) =>
 				lines.filter((line) => line.includes("claude-sonnet")).length;
 
 			expect(zentuiLayers(opaqueEditor.render(80))).toBe(1);
@@ -2572,7 +2572,7 @@ describe("Pi docs compliance", () => {
 		const thirdPartyModelRender = function thirdPartyModelRender(
 			this: unknown,
 			width: number,
-		): string[] {
+		): ReturnType<typeof modelZentuiWrapper> {
 			return modelZentuiWrapper.call(this as never, width);
 		};
 		ModelSelectorComponent.prototype.render = thirdPartyModelRender;
@@ -4969,7 +4969,7 @@ describe("Pi docs compliance", () => {
 				return { editor, handleInput, lastRows: () => lastRows };
 			}
 
-			function visibleModes(lines: string[]) {
+			function visibleModes(lines: readonly string[]) {
 				return (
 					lines
 						.map(stripPromptMarks)
@@ -5251,7 +5251,7 @@ describe("Pi docs compliance", () => {
 			() => meta,
 			() => thinking,
 		);
-		const assertSingleFrame = (lines: string[]) => {
+		const assertSingleFrame = (lines: readonly string[]) => {
 			expect(lines.filter((line) => /^─+$/.test(stripTestTags(line).trim()))).toHaveLength(2);
 		};
 

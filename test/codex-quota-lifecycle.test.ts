@@ -33,7 +33,7 @@ let ctx: ExtensionContext;
 let http: ReturnType<typeof vi.fn>;
 let auth: ReturnType<typeof vi.fn>;
 let editorFactory: Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0];
-let footer: { render(width: number): string[]; dispose?(): void } | undefined;
+let footer: { render(width: number): readonly string[]; dispose?(): void } | undefined;
 const emit = async (name: string) => {
 	for (const handler of handlers.get(name) ?? []) await handler({}, ctx);
 };

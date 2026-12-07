@@ -45,7 +45,7 @@ afterAll(() => {
 	restoreEnvironment();
 	resetCapabilitiesCache();
 });
-const plain = (rows: string[]) => stripVTControlCharacters(rows.join("\n"));
+const plain = (rows: readonly string[]) => stripVTControlCharacters(rows.join("\n"));
 type Transform = (
 	text: string,
 	context: { messageType: string; isStreaming: boolean; availableWidth: number },

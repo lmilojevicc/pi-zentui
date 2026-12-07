@@ -26,7 +26,7 @@ const snapshots: CodexQuota[] = [
 	{ fiveHour: 80, week: 60, stale: true },
 ];
 
-function assertAtomic(rows: string[], width: number, quota: CodexQuota) {
+function assertAtomic(rows: readonly string[], width: number, quota: CodexQuota) {
 	for (const row of rows) {
 		expect(visibleWidth(row)).toBeLessThanOrEqual(width);
 		if (plain(row).includes("5h")) expect(plain(row)).toContain(codexQuotaText(quota));

@@ -16,7 +16,7 @@ import {
 } from "../extensions/zentui/tool-display/source-bounds.js";
 import { editFixture, writeFixture } from "./tool-display-fixture.js";
 
-const plain = (lines: string[]) =>
+const plain = (lines: readonly string[]) =>
 	lines.map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trimEnd()).join("\n");
 const theme = {
 	fg: (_token: string, text: string) => `\x1b[32m${text}\x1b[39m`,

@@ -177,11 +177,11 @@ function installNativeRenderer(
 	return style;
 }
 
-function plain(rows: string[]): string {
+function plain(rows: readonly string[]): string {
 	return rows.map(stripVTControlCharacters).join("\n");
 }
 
-function expectPromptAndCursor(rows: string[], input: string, width: number) {
+function expectPromptAndCursor(rows: readonly string[], input: string, width: number) {
 	for (const line of input.split("\n")) expect(plain(rows)).toContain(line);
 	expect(rows.join("\n").split(CURSOR_MARKER)).toHaveLength(2);
 	expect(rows.join("\n")).toContain(`${CURSOR_MARKER}\x1b[7m `);

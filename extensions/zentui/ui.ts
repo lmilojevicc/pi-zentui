@@ -67,7 +67,7 @@ type PolishedFrameProvenance = {
 	split: PolishedFrameSplit;
 };
 
-const POLISHED_FRAME_SPLITS = new WeakMap<string[], PolishedFrameProvenance>();
+const POLISHED_FRAME_SPLITS = new WeakMap<readonly string[], PolishedFrameProvenance>();
 
 type AutocompleteListInternals = Pick<Component, "render">;
 
@@ -144,7 +144,7 @@ export type PolishedEditorFrameOptions = {
 type PolishedFrameOptions = {
 	width: number;
 	baseWidth: number;
-	baseRendered: string[];
+	baseRendered: readonly string[];
 	autocompleteSource: AutocompleteEditorInternals;
 	autocompleteCapture?: AutocompleteCapture;
 	uiTheme: Theme;
@@ -169,7 +169,7 @@ type AccentRailFrameAdapterOptions = {
 	codexQuota?: CodexQuota;
 	width: number;
 	baseWidth: number;
-	baseRendered: string[];
+	baseRendered: readonly string[];
 	autocompleteSource: AutocompleteEditorInternals;
 	autocompleteCapture?: AutocompleteCapture;
 	uiTheme: Theme;
@@ -182,7 +182,7 @@ type AccentRailFrameAdapterOptions = {
 type MinimalistFrameAdapterOptions = {
 	width: number;
 	baseWidth: number;
-	baseRendered: string[];
+	baseRendered: readonly string[];
 	autocompleteSource: AutocompleteEditorInternals;
 	autocompleteCapture?: AutocompleteCapture;
 	uiTheme: Theme;
@@ -241,7 +241,7 @@ function nativeHorizontalPadding(source: AutocompleteEditorInternals, baseWidth:
 function autocompleteCount(
 	source: AutocompleteEditorInternals,
 	capture: AutocompleteCapture | undefined,
-	baseRendered: string[],
+	baseRendered: readonly string[],
 	baseWidth: number,
 ): AutocompleteCount {
 	try {
@@ -283,7 +283,7 @@ function autocompleteCount(
 // padding; prefer the raw captured rows so decoration starts at column zero.
 function capturedAutocompleteLines(
 	capture: AutocompleteCapture | undefined,
-	baseRendered: string[],
+	baseRendered: readonly string[],
 	count: number,
 ): string[] {
 	if (count <= 0) return [];
@@ -382,7 +382,7 @@ export function renderWithAutocompleteCapture<T>(
 	}
 }
 
-function clampRenderedLines(lines: string[], width: number): string[] {
+function clampRenderedLines(lines: readonly string[], width: number): string[] {
 	const maxWidth = Math.max(0, width);
 	return lines.map((line) => truncateToWidth(line, maxWidth, ""));
 }
@@ -637,7 +637,7 @@ type NormalizedBaseFrame = PolishedFrameSplit & { nativeFrame: boolean };
 
 /** Both hosts feed the same unframed payload into the existing style renderers. */
 function normalizeBaseFrame(
-	baseRendered: string[],
+	baseRendered: readonly string[],
 	baseWidth: number,
 	source: AutocompleteEditorInternals,
 	capture: AutocompleteCapture | undefined,
@@ -733,7 +733,7 @@ function normalizeBaseFrame(
 
 function rememberNormalizedMouseLayout(
 	lines: string[],
-	baseRendered: string[],
+	baseRendered: readonly string[],
 	frame: NormalizedBaseFrame,
 	layout: Parameters<typeof rememberEditorMouseLayout>[4],
 ): void {
@@ -797,7 +797,7 @@ function unwrapPolishedFrameOnly(
 }
 
 function splitPolishedFrame(
-	lines: string[],
+	lines: readonly string[],
 	config: ZentuiConfig,
 	uiTheme: Theme,
 	shellMode = false,
@@ -819,7 +819,7 @@ function splitPolishedFrame(
 
 function inspectPolishedFrameProvenance(
 	base: WrappedEditor,
-	rendered: string[],
+	rendered: readonly string[],
 	config: ZentuiConfig,
 	uiTheme: Theme,
 ): { safe: boolean; ownedFrame?: PolishedFrameSplit } {
@@ -865,7 +865,7 @@ function vimModeColor(mode: string): string {
 function readVimStatus(
 	editor: WrappedEditor,
 	uiTheme: Theme,
-	rendered?: string[],
+	rendered?: readonly string[],
 ): string | undefined {
 	const displayedMode = rendered?.map(vimBorderMode).findLast(Boolean);
 	const mode = displayedMode ?? editor.getMode?.();
@@ -1626,7 +1626,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 		this.onMinimalistDecorationChange(active);
 	}
 
-	private renderBase(width: number): string[] {
+	private renderBase(width: number): readonly string[] {
 		return this.mouse.baseRendered(width, this.base.render(width));
 	}
 
@@ -1641,7 +1641,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 		this.onWorkingLineBorderCapabilityChange();
 	};
 
-	private renderFallback(lines: string[], width: number): string[] {
+	private renderFallback(lines: readonly string[], width: number): string[] {
 		this.reportMetadataDecoration(false);
 		this.reportWorkingLineBorder(false);
 		return clampRenderedLines(lines, width);
@@ -1670,7 +1670,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 			if (width < ACCENT_RAIL_CHROME_WIDTH + 1) {
 				return this.renderFallback(this.renderBase(width), width);
 			}
-			let captured: { value: string[]; capture?: AutocompleteCapture };
+			let captured: { value: readonly string[]; capture?: AutocompleteCapture };
 			try {
 				captured = renderWithAutocompleteCapture(this.base, () =>
 					this.renderBase(width - ACCENT_RAIL_CHROME_WIDTH),
@@ -1710,7 +1710,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 				this.reportMinimalistDecoration(false);
 				return this.renderFallback(this.renderBase(width), width);
 			}
-			let captured: { value: string[]; capture?: AutocompleteCapture };
+			let captured: { value: readonly string[]; capture?: AutocompleteCapture };
 			try {
 				captured = renderWithAutocompleteCapture(this.base, () =>
 					this.renderBase(Math.max(0, width - 4)),
@@ -1759,7 +1759,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 		const shellMode = isShellModeInput(this.base.getText());
 		const { railWidth } = getEditorChromeWidths(config, this.uiTheme, "\x1b[0m", shellMode);
 		const innerWidth = Math.max(0, width - railWidth);
-		let captured: { value: string[]; capture?: AutocompleteCapture };
+		let captured: { value: readonly string[]; capture?: AutocompleteCapture };
 		try {
 			captured = renderWithAutocompleteCapture(this.base, () => this.renderBase(innerWidth));
 		} catch {

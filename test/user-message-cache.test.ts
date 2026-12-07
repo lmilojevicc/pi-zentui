@@ -21,7 +21,7 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
-const plain = (rows: string[]) => stripVTControlCharacters(rows.join("\n"));
+const plain = (rows: readonly string[]) => stripVTControlCharacters(rows.join("\n"));
 const sourceCalls = (source: string) =>
 	vi
 		.mocked(sourceBoundary.sanitizeUserMessageSourceText)
@@ -56,7 +56,7 @@ function setup(source: string, delegated = true) {
 	};
 }
 
-function expectOwnedZones(rows: string[]) {
+function expectOwnedZones(rows: readonly string[]) {
 	for (const zone of ["A", "B", "C"])
 		expect(rows.join("\n").split(`\x1b]133;${zone}\x07`)).toHaveLength(2);
 }
@@ -175,7 +175,8 @@ describe("user-message sanitized source reuse", () => {
 		expect(plain(first)).toContain("SIBLING");
 		expectOwnedZones(first);
 		const expected = [...first];
-		first[0] = "CORRUPTED";
+		// Older Pi hosts type render rows as mutable; prove caller mutation cannot poison the cache.
+		Reflect.set(first, 0, "CORRUPTED");
 		expect(message.render(80)).toEqual(expected);
 	});
 

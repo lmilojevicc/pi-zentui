@@ -49,7 +49,7 @@ function context(args: Record<string, unknown> = {}): ToolDisplayRenderContext {
 		invalidate() {},
 	};
 }
-const plain = (lines: string[]) =>
+const plain = (lines: readonly string[]) =>
 	lines.map((line) => line.replace(/\x1b\[[0-9;]*m/g, "").trimEnd()).join("\n");
 const result = (text: string) => ({
 	content: [{ type: "text" as const, text }],

@@ -56,7 +56,7 @@ export function makeMarkdownTheme(theme: Theme | undefined): MarkdownTheme {
 	};
 }
 
-function renderMarkdown(input: UserMessageStyleRenderInput, width: number): string[] {
+function renderMarkdown(input: UserMessageStyleRenderInput, width: number): readonly string[] {
 	const { text, theme, markdown } = input;
 	const transform = markdown?.options?.transform;
 	const renderer = new Markdown(

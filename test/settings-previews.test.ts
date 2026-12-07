@@ -37,11 +37,11 @@ function config(): PolishedTuiConfig {
 	return mergeConfig({ icons: { mode: "nerd" } }, {});
 }
 
-function plain(lines: string[]): string {
+function plain(lines: readonly string[]): string {
 	return stripVTControlCharacters(lines.join("\n"));
 }
 
-function expectOnlyTrustedSgr(rows: string[], hostileText: readonly string[] = []): void {
+function expectOnlyTrustedSgr(rows: readonly string[], hostileText: readonly string[] = []): void {
 	for (const row of rows) {
 		expect(row).not.toMatch(/[\r\n]/);
 		for (let index = 0; index < row.length;) {

@@ -55,7 +55,7 @@ function renderFooter(
 	config: ZentuiConfig,
 	statuses: Map<string, string>,
 	width: number,
-): string[] {
+): readonly string[] {
 	let factory: Parameters<ExtensionContext["ui"]["setFooter"]>[0];
 	const ctx = {
 		cwd: "/repo",

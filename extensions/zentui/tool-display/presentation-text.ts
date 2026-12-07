@@ -108,7 +108,7 @@ export class PresentationText extends Text {
 		return lines.slice();
 	}
 	/** Truncate over-wide rows and drop the wrap artifact; shared by both render paths. */
-	private finishRows(rows: string[], width: number): string[] {
+	private finishRows(rows: readonly string[], width: number): string[] {
 		return this.settleRows(
 			rows.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line)),
 			this.source,
