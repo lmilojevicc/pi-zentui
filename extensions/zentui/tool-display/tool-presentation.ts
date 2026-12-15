@@ -40,6 +40,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { ANSI_SGR_PATTERN } from "./ansi-utils.ts";
 import { renderEditDiffResult, renderWriteDiffResult } from "./diff-renderer.ts";
+import { pendingArgumentLines } from "./pending-arguments.ts";
 import { PresentationText as Text } from "./presentation-text.ts";
 import { record as toRecord } from "./presets.ts";
 import {
@@ -254,6 +255,34 @@ export function buildPendingDiffCallComponent(
 		),
 	);
 	return container;
+}
+
+/** Render only arguments already received from the model. Never imply a comparison with disk. */
+export function buildPendingArgumentCallComponent(
+	summary: string,
+	tool: "write" | "edit",
+	args: unknown,
+	expanded: boolean,
+	config: ToolDisplayConfig,
+	theme: RenderTheme,
+): Text | undefined {
+	const lineLimit = expanded
+		? Math.min(config.expandedPreviewMaxLines || 4000, 4000)
+		: config.diffCollapsedLines;
+	const { lines, capped } = pendingArgumentLines(tool, args, lineLimit);
+	if (!lines.length && !capped) return undefined;
+	const colors = { "": "toolOutput", "- ": "toolDiffRemoved", "+ ": "toolDiffAdded" };
+	const rendered = [
+		summary,
+		"",
+		theme.fg("muted", `↳ proposed ${tool} (file not compared)`),
+		...lines.map(({ marker, text }) => theme.fg(colors[marker], `${marker}${text}`)),
+	];
+	if (capped)
+		rendered.push(
+			theme.fg("muted", expanded ? "… (preview capped)" : "… (Ctrl+O to expand; preview bounded)"),
+		);
+	return textResult(rendered.join("\n"));
 }
 
 export function formatLineCountSuffix(lineCount: number, theme: RenderTheme): string {
