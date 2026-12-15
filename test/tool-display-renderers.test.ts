@@ -419,14 +419,34 @@ describe("tool-display/renderers", () => {
 				.render(80),
 		).toEqual([]);
 	});
-	it("marks incomplete pending previews honestly, never reads current files from history", () => {
+	it("shows only the arguments when a pending write has no live preimage", () => {
 		const renderer = createToolDisplayRenderers("write", () =>
 			normalizeToolDisplayConfig({ enabled: true }),
 		);
 		const args = { path: "missing", content: "new" };
 		const call = renderer.renderCall?.(args, theme, { ...context(args), isPartial: true });
-		expect(plain(call?.render(80) ?? [])).toContain("no live preimage");
+		const preview = plain(call?.render(80) ?? []);
+		expect(preview).toContain("proposed write (file not compared)");
+		expect(preview).toContain("new");
 		expect(plain(render(renderer, "written", false, false, args))).toContain("↳ written");
+	});
+	it("keeps streamed edit replacements visible when old text exceeds the preview budget", () => {
+		const renderer = createToolDisplayRenderers("edit", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = {
+			path: "../other-project/a.ts",
+			edits: [{ oldText: "old ".repeat(32_768), newText: "after\x1b]0;unsafe-title\x07 proposal" }],
+		};
+		const call = renderer.renderCall?.(args, theme, {
+			...context(args),
+			argsComplete: false,
+			isPartial: true,
+		});
+		const output = call?.render(80).join("\n") ?? "";
+		expect(plain(output.split("\n"))).toContain("after proposal");
+		expect(output).not.toContain("\x1b]0;");
+		expect(output).toContain("preview bounded");
 	});
 	it.each([false, true])(
 		"renders call content as additions without a preimage (expanded=%s)",

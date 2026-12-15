@@ -161,8 +161,12 @@ are derived from the current host theme exactly as upstream; owner-local raw col
 
 Live write/edit preimages are bounded, workspace-scoped best-effort previews.
 Symlinks, external, binary, special, unreadable, or oversized files are rejected.
-Historical rendering never reads files to reconstruct an old preimage. When
-write preimages are unavailable, `↳ written` precedes an addition-only content
+While arguments stream or a preimage is unavailable, the pending card can show
+bounded `proposed write` content or `proposed edit` snippets from the arguments
+alone. The `file not compared` label means it is not a diff against the file on
+disk. Once a safe live preimage is available, the projected diff takes over.
+Historical rendering never reads files to reconstruct an old preimage. For
+completed writes without a preimage, `↳ written` precedes an addition-only content
 grid (line numbers and configured addition indicators), sourced solely from call
 arguments. This is not an old/new diff and never reads files. The neutral
 `written` replaces upstream's `created`, which could misleadingly imply a new
