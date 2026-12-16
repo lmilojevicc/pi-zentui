@@ -20,12 +20,20 @@ type AssistantOptions = {
 	model?: string;
 	stopReason?: string;
 	content?: unknown[];
+	cacheRead?: number;
+	cacheWrite?: number;
 };
 
 function assistant(input: number, output: number, options: AssistantOptions = {}) {
 	return {
 		role: "assistant" as const,
-		usage: { input, output, cacheRead: 999, cacheWrite: 888, cost: { total: 1 } },
+		usage: {
+			input,
+			output,
+			cacheRead: options.cacheRead ?? 0,
+			cacheWrite: options.cacheWrite ?? 0,
+			cost: { total: 1 },
+		},
 		content: options.content ?? [],
 		api: "test",
 		provider: options.provider ?? "provider",
@@ -785,6 +793,32 @@ describe("interaction metrics tracker", () => {
 				output: settled?.summary.output,
 			}),
 		).toBe(true);
+	});
+
+	it("settles interaction-wide cache hit rate and omits it when no cache tokens are reported", () => {
+		const tracker = new InteractionMetricsTracker();
+		tracker.agentStart(0);
+		tracker.turnStart();
+		tracker.messageEnd(assistant(10, 1, { responseId: "a", cacheRead: 90 }));
+		tracker.agentEnd();
+		tracker.agentStart(1_000);
+		tracker.turnStart();
+		tracker.messageEnd(assistant(10, 2, { responseId: "b", cacheRead: 0, cacheWrite: 10 }));
+		tracker.agentEnd();
+		expect(tracker.settle(true, 2_000)?.summary).toEqual({
+			durationMs: 2_000,
+			thoughtDurationMs: 0,
+			input: 20,
+			output: 3,
+			cacheHitRate: (90 / 120) * 100,
+		});
+
+		const uncached = new InteractionMetricsTracker();
+		uncached.agentStart(0);
+		uncached.turnStart();
+		uncached.messageEnd(assistant(10, 1, { responseId: "c" }));
+		uncached.agentEnd();
+		expect(uncached.settle(true, 2_000)?.summary).not.toHaveProperty("cacheHitRate");
 	});
 
 	it("spans low-level runs and resets only after settlement", () => {

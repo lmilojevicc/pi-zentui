@@ -8,16 +8,22 @@ import type {
 	PolishedTuiColors,
 	WorkingLineComponentConfig,
 } from "./config.ts";
-import { formatCount, formatElapsedDuration } from "./format.ts";
+import { calculateCacheHitRate, formatCount, formatElapsedDuration } from "./format.ts";
 import { isSafeSgrStylePrefix } from "./style.ts";
 import { normalizeTurnSummaryFormat, renderTurnSummaryFormat } from "./turn-summary-format.ts";
 import { renderWorkingLineHigh } from "./working-line.ts";
 
 export const TURN_SUMMARY_ENTRY_TYPE = "zentui-turn-summary";
-const TURN_SUMMARY_VERSION = 4;
+const TURN_SUMMARY_VERSION = 5;
 const SGR_RESET = "\x1b[0m";
 
 export type InteractionTokens = Readonly<{ input: number; output: number }>;
+type InteractionUsage = Readonly<{
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+}>;
 export type LiveTokenDisplay = Readonly<{
 	input: number;
 	output: number;
@@ -45,12 +51,24 @@ export type TurnSummaryDataV4 = SummaryBase & {
 	format: string;
 	averageTokenRate?: number;
 };
+export type TurnSummaryDataV5 = SummaryBase & {
+	version: 5;
+	thoughtDurationMs: number;
+	stylePrefix: string;
+	format: string;
+	averageTokenRate?: number;
+	cacheHitRate?: number;
+};
 export type TurnSummaryData =
 	| TurnSummaryDataV1
 	| TurnSummaryDataV2
 	| TurnSummaryDataV3
-	| TurnSummaryDataV4;
-export type TurnSummaryMetrics = SummaryBase & { thoughtDurationMs: number };
+	| TurnSummaryDataV4
+	| TurnSummaryDataV5;
+export type TurnSummaryMetrics = SummaryBase & {
+	thoughtDurationMs: number;
+	cacheHitRate?: number;
+};
 
 type Interval = { start: number; end: number };
 type TaggedInterval = Interval & { sources: number[] };
@@ -71,7 +89,7 @@ type ResponseState = {
 	ordinal: number;
 	authorized: boolean;
 	responseIdKey?: string;
-	snapshot: InteractionTokens;
+	snapshot: InteractionUsage;
 	hasSnapshot: boolean;
 	thoughtBlocks: Map<number, ThoughtBlock>;
 	contentBlocks: Map<string, ContentBlock>;
@@ -88,7 +106,7 @@ type RunState = {
 	ordinal: number;
 	startedAt: number;
 	ended: boolean;
-	committed: InteractionTokens;
+	committed: InteractionUsage;
 	responseOrdinal: number;
 	response?: ResponseState;
 	committedResponseIds: Set<string>;
@@ -102,7 +120,7 @@ type InteractionState = {
 	runOrdinal: number;
 	runs: RunState[];
 	activeRun?: RunState;
-	foldedCommitted: InteractionTokens;
+	foldedCommitted: InteractionUsage;
 	thoughtCoverage: ThoughtCoverage;
 };
 
@@ -167,20 +185,39 @@ function estimatedTokens(codePoints: number): number {
 	return Math.min(Number.MAX_SAFE_INTEGER, Math.ceil(codePoints / 4));
 }
 
-function addTokens(left: InteractionTokens, right: InteractionTokens): InteractionTokens {
-	return { input: safeAdd(left.input, right.input), output: safeAdd(left.output, right.output) };
+function emptyUsage(): InteractionUsage {
+	return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+}
+
+function addUsage(left: InteractionUsage, right: InteractionUsage): InteractionUsage {
+	return {
+		input: safeAdd(left.input, right.input),
+		output: safeAdd(left.output, right.output),
+		cacheRead: safeAdd(left.cacheRead, right.cacheRead),
+		cacheWrite: safeAdd(left.cacheWrite, right.cacheWrite),
+	};
 }
 
 type InteractionMessage = { role?: string; usage?: unknown; responseId?: unknown };
 
-export function parseAssistantMessageTokens(
-	message: InteractionMessage,
-): InteractionTokens | undefined {
+function parseAssistantMessageUsage(message: InteractionMessage): InteractionUsage | undefined {
 	if (message.role !== "assistant") return undefined;
 	const usage = (message as unknown as AssistantMessage).usage;
 	return isNonnegativeSafeInteger(usage?.input) && isNonnegativeSafeInteger(usage?.output)
-		? { input: usage.input, output: usage.output }
+		? {
+				input: usage.input,
+				output: usage.output,
+				cacheRead: isNonnegativeSafeInteger(usage?.cacheRead) ? usage.cacheRead : 0,
+				cacheWrite: isNonnegativeSafeInteger(usage?.cacheWrite) ? usage.cacheWrite : 0,
+			}
 		: undefined;
+}
+
+export function parseAssistantMessageTokens(
+	message: InteractionMessage,
+): InteractionTokens | undefined {
+	const usage = parseAssistantMessageUsage(message);
+	return usage ? { input: usage.input, output: usage.output } : undefined;
 }
 
 function responseIdKey(message: InteractionMessage): string | undefined {
@@ -447,7 +484,7 @@ export class InteractionMetricsTracker {
 				startedAt: at,
 				runOrdinal: 0,
 				runs: [],
-				foldedCommitted: { input: 0, output: 0 },
+				foldedCommitted: emptyUsage(),
 				thoughtCoverage: { intervals: [], incomplete: false },
 			};
 		}
@@ -466,7 +503,7 @@ export class InteractionMetricsTracker {
 			ordinal,
 			startedAt: at,
 			ended: false,
-			committed: { input: 0, output: 0 },
+			committed: emptyUsage(),
 			responseOrdinal: 0,
 			committedResponseIds: new Set(),
 			responseLessClosed: false,
@@ -500,7 +537,7 @@ export class InteractionMetricsTracker {
 		if (!run || message.role !== "assistant") return unchanged;
 		const validated = validateEvent(event);
 		if (validated === false) return unchanged;
-		const tokens = parseAssistantMessageTokens(message);
+		const tokens = parseAssistantMessageUsage(message);
 		if (!tokens && !validated) return unchanged;
 		const response = this.responseForUpdate(run, message);
 		if (!response) return unchanged;
@@ -530,7 +567,7 @@ export class InteractionMetricsTracker {
 	messageEnd(message: InteractionMessage, now = this.now()): MessageEndResult {
 		const run = this.activeRun();
 		if (!run || message.role !== "assistant") return { status: "rejected" };
-		const tokens = parseAssistantMessageTokens(message);
+		const tokens = parseAssistantMessageUsage(message);
 		const key = responseIdKey(message);
 		const response = run.response;
 		if (!response?.authorized) return { status: "rejected" };
@@ -546,7 +583,8 @@ export class InteractionMetricsTracker {
 			source = "final";
 		} else source = response.hasSnapshot ? "last-snapshot" : "no-snapshot";
 		this.commitSnapshot(run, response);
-		const committed = this.totalTokens();
+		const usage = this.totalUsage();
+		const committed = { input: usage.input, output: usage.output };
 		const preserveEstimate = source !== "final" && response.lastDisplay?.outputApproximate === true;
 		const displayTokens = preserveEstimate
 			? { ...preCloseDisplay, outputApproximate: true }
@@ -569,14 +607,23 @@ export class InteractionMetricsTracker {
 	}
 
 	currentTokens(): InteractionTokens | undefined {
-		return this.interaction ? this.totalTokens() : undefined;
+		if (!this.interaction) return undefined;
+		const usage = this.totalUsage();
+		return { input: usage.input, output: usage.output };
 	}
 
 	currentDisplayTokens(): LiveTokenDisplay | undefined {
 		if (!this.interaction) return undefined;
 		const run = this.interaction.activeRun;
 		if (run?.response) return this.liveDisplay(run.response);
-		return run?.lastClosedDisplay ?? { ...this.totalTokens(), outputApproximate: false };
+		const usage = this.totalUsage();
+		return (
+			run?.lastClosedDisplay ?? {
+				input: usage.input,
+				output: usage.output,
+				outputApproximate: false,
+			}
+		);
 	}
 
 	currentThought(now = this.now()): ThoughtSnapshot | undefined {
@@ -607,12 +654,17 @@ export class InteractionMetricsTracker {
 			interval.sources.some((source) => settledSources.has(source)),
 		);
 		let tokens = interaction.foldedCommitted;
-		for (const run of settledRuns) tokens = addTokens(tokens, this.runTokens(run));
+		for (const run of settledRuns) tokens = addUsage(tokens, this.runUsage(run));
+		const cacheHitRate =
+			tokens.cacheRead > 0 || tokens.cacheWrite > 0
+				? calculateCacheHitRate(tokens.input, tokens.cacheRead, tokens.cacheWrite)
+				: undefined;
 		const summary: TurnSummaryMetrics = {
 			durationMs: durationMs(interaction.startedAt, now),
 			thoughtDurationMs: intervalDuration(settledIntervals),
 			input: tokens.input,
 			output: tokens.output,
+			...(cacheHitRate === undefined ? {} : { cacheHitRate }),
 		};
 		const remaining = interaction.runs.slice(settledCount);
 		if (remaining.length === 0) {
@@ -638,7 +690,7 @@ export class InteractionMetricsTracker {
 			runOrdinal: interaction.runOrdinal,
 			runs: remaining,
 			activeRun: remaining.find((run) => !run.ended),
-			foldedCommitted: { input: 0, output: 0 },
+			foldedCommitted: emptyUsage(),
 			thoughtCoverage: {
 				intervals: difference.intervals,
 				incomplete: interaction.thoughtCoverage.incomplete || difference.incomplete,
@@ -689,7 +741,7 @@ export class InteractionMetricsTracker {
 		if (index < 0) return;
 		const [run] = interaction.runs.splice(index, 1);
 		if (!run) return;
-		interaction.foldedCommitted = addTokens(interaction.foldedCommitted, this.runTokens(run));
+		interaction.foldedCommitted = addUsage(interaction.foldedCommitted, this.runUsage(run));
 		interaction.thoughtCoverage.intervals = normalizeTaggedIntervals(
 			interaction.thoughtCoverage.intervals.map((interval) => ({
 				...interval,
@@ -707,7 +759,7 @@ export class InteractionMetricsTracker {
 			ordinal: run.responseOrdinal,
 			authorized: true,
 			responseIdKey: key,
-			snapshot: { input: 0, output: 0 },
+			snapshot: emptyUsage(),
 			hasSnapshot: false,
 			thoughtBlocks: new Map(),
 			contentBlocks: new Map(),
@@ -874,11 +926,11 @@ export class InteractionMetricsTracker {
 
 	private commitSnapshot(run: RunState, response: ResponseState): void {
 		if (!response.hasSnapshot) return;
-		run.committed = addTokens(run.committed, response.snapshot);
+		run.committed = addUsage(run.committed, response.snapshot);
 		response.hasSnapshot = false;
 	}
 
-	private applyLiveUsage(response: ResponseState, tokens: InteractionTokens): boolean {
+	private applyLiveUsage(response: ResponseState, tokens: InteractionUsage): boolean {
 		if (tokens.input === 0 && tokens.output === 0) return false;
 		if (
 			response.hasSnapshot &&
@@ -902,7 +954,7 @@ export class InteractionMetricsTracker {
 	}
 
 	private liveDisplay(response: ResponseState): LiveTokenDisplay {
-		const committed = this.committedTokens();
+		const committed = this.committedUsage();
 		const postAnchorCodePoints = Math.max(
 			0,
 			response.generatedCodePoints - response.outputAnchorCodePoints,
@@ -922,25 +974,25 @@ export class InteractionMetricsTracker {
 		};
 	}
 
-	private runTokens(run: RunState): InteractionTokens {
+	private runUsage(run: RunState): InteractionUsage {
 		return run.response?.hasSnapshot
-			? addTokens(run.committed, run.response.snapshot)
+			? addUsage(run.committed, run.response.snapshot)
 			: run.committed;
 	}
 
-	private committedTokens(): InteractionTokens {
+	private committedUsage(): InteractionUsage {
 		const interaction = this.interaction;
-		if (!interaction) return { input: 0, output: 0 };
+		if (!interaction) return emptyUsage();
 		let total = interaction.foldedCommitted;
-		for (const run of interaction.runs) total = addTokens(total, run.committed);
+		for (const run of interaction.runs) total = addUsage(total, run.committed);
 		return total;
 	}
 
-	private totalTokens(): InteractionTokens {
+	private totalUsage(): InteractionUsage {
 		const interaction = this.interaction;
-		if (!interaction) return { input: 0, output: 0 };
+		if (!interaction) return emptyUsage();
 		let total = interaction.foldedCommitted;
-		for (const run of interaction.runs) total = addTokens(total, this.runTokens(run));
+		for (const run of interaction.runs) total = addUsage(total, this.runUsage(run));
 		return total;
 	}
 
@@ -1017,7 +1069,8 @@ export function isTurnSummaryData(value: unknown): value is TurnSummaryData {
 			isSafeSgrStylePrefix(record.stylePrefix)
 		);
 	}
-	if (record.version === TURN_SUMMARY_VERSION) {
+	if (record.version === 4 || record.version === TURN_SUMMARY_VERSION) {
+		const isV5 = record.version === TURN_SUMMARY_VERSION;
 		return (
 			hasExactKeys(record, [
 				"version",
@@ -1028,6 +1081,7 @@ export function isTurnSummaryData(value: unknown): value is TurnSummaryData {
 				"stylePrefix",
 				"format",
 				...(Object.hasOwn(record, "averageTokenRate") ? ["averageTokenRate"] : []),
+				...(isV5 && Object.hasOwn(record, "cacheHitRate") ? ["cacheHitRate"] : []),
 			]) &&
 			isNonnegativeSafeInteger(record.thoughtDurationMs) &&
 			(record.stylePrefix === "" || isSafeSgrStylePrefix(record.stylePrefix)) &&
@@ -1036,7 +1090,12 @@ export function isTurnSummaryData(value: unknown): value is TurnSummaryData {
 			(!Object.hasOwn(record, "averageTokenRate") ||
 				(typeof record.averageTokenRate === "number" &&
 					Number.isFinite(record.averageTokenRate) &&
-					record.averageTokenRate >= 0))
+					record.averageTokenRate >= 0)) &&
+			(!isV5 ||
+				!Object.hasOwn(record, "cacheHitRate") ||
+				(typeof record.cacheHitRate === "number" &&
+					Number.isFinite(record.cacheHitRate) &&
+					record.cacheHitRate >= 0))
 		);
 	}
 	return (
@@ -1055,7 +1114,8 @@ export function isTurnSummaryData(value: unknown): value is TurnSummaryData {
 }
 
 export function formatTurnSummary(data: TurnSummaryData | TurnSummaryMetrics): string {
-	if ("version" in data && data.version === 4) return renderTurnSummaryFormat(data.format, data);
+	if ("version" in data && (data.version === 4 || data.version === 5))
+		return renderTurnSummaryFormat(data.format, data);
 	const thought =
 		"thoughtDurationMs" in data && data.thoughtDurationMs > 0
 			? ` · thought for ${formatElapsedDuration(data.thoughtDurationMs)}`
@@ -1070,7 +1130,12 @@ export function renderTurnSummaryEntry(
 ): Text | undefined {
 	if (!isTurnSummaryData(entry.data)) return undefined;
 	const text = formatTurnSummary(entry.data);
-	if (entry.data.version === 2 || entry.data.version === 3 || entry.data.version === 4) {
+	if (
+		entry.data.version === 2 ||
+		entry.data.version === 3 ||
+		entry.data.version === 4 ||
+		entry.data.version === 5
+	) {
 		return new Text(`${entry.data.stylePrefix}${text}${SGR_RESET}`, 0, 0);
 	}
 	const options = (themeOptions ?? {}) as {
@@ -1096,15 +1161,19 @@ export function createTurnSummaryData(
 	theme: Pick<Theme, "fg">,
 	config: WorkingLineComponentConfig,
 	colors: PolishedTuiColors,
-): TurnSummaryDataV4 {
+): TurnSummaryDataV5 {
 	const sentinel = "\u{f0000}";
 	const style = workingLineColor(config, colors, "turnSummary");
 	const rendered = renderWorkingLineHigh(theme, config.colorSource, style, sentinel);
 	const position = rendered.indexOf(sentinel);
 	const prefix = position >= 0 ? rendered.slice(0, position) : "";
+	const { cacheHitRate, ...baseMetrics } = metrics;
 	return {
-		version: 4,
-		...metrics,
+		version: 5,
+		...baseMetrics,
+		...(cacheHitRate !== undefined && Number.isFinite(cacheHitRate) && cacheHitRate >= 0
+			? { cacheHitRate }
+			: {}),
 		format: normalizeTurnSummaryFormat(config.turnSummaryFormat),
 		stylePrefix: style?.trim() === "" ? "" : isSafeSgrStylePrefix(prefix) ? prefix : "\x1b[1;36m",
 		...(averageTokenRate !== undefined && Number.isFinite(averageTokenRate) && averageTokenRate >= 0
