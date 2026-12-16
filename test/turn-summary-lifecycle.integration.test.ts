@@ -143,7 +143,7 @@ describe("turn summary lifecycle integration", () => {
 			[
 				TURN_SUMMARY_ENTRY_TYPE,
 				{
-					version: 4,
+					version: 5,
 					durationMs: 42_000,
 					thoughtDurationMs: 0,
 					input: 1000,
@@ -194,7 +194,7 @@ describe("turn summary lifecycle integration", () => {
 		vi.setSystemTime(57_999);
 		await current.emit("agent_settled");
 		expect(current.appended[0]?.[1]).toEqual(
-			expect.objectContaining({ version: 4, thoughtDurationMs: 10_999, input: 7_100, output: 779 }),
+			expect.objectContaining({ version: 5, thoughtDurationMs: 10_999, input: 7_100, output: 779 }),
 		);
 		const renderer = current.renderers.get(TURN_SUMMARY_ENTRY_TYPE) as
 			| ((entry: { data: unknown }, options: unknown, theme: Theme) => Text | undefined)
@@ -268,7 +268,7 @@ describe("turn summary lifecycle integration", () => {
 			[
 				TURN_SUMMARY_ENTRY_TYPE,
 				expect.objectContaining({
-					version: 4,
+					version: 5,
 					durationMs: 5_000,
 					thoughtDurationMs: 0,
 					input: 10,
@@ -285,7 +285,7 @@ describe("turn summary lifecycle integration", () => {
 		expect(current.appended[1]).toEqual([
 			TURN_SUMMARY_ENTRY_TYPE,
 			expect.objectContaining({
-				version: 4,
+				version: 5,
 				durationMs: 4_000,
 				thoughtDurationMs: 0,
 				input: 9,
@@ -353,7 +353,7 @@ describe("summary-only lifecycle timing", () => {
 			await current.emit("message_end", { message: assistant(10, 180, 2) });
 			await current.emit("agent_end");
 			await current.emit("agent_settled");
-			expect(current.appended[0]?.[1]).toMatchObject({ version: 4, averageTokenRate: 50 });
+			expect(current.appended[0]?.[1]).toMatchObject({ version: 5, averageTokenRate: 50 });
 			expect(intervals.mock.calls.some((call) => call[1] === 250)).toBe(false);
 			for (const indicator of current.workingIndicators)
 				for (const frame of indicator.frames ?? []) expect(frame).not.toContain("tok/s");
