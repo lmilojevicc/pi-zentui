@@ -7,11 +7,15 @@ import { packCompactChunks } from "../extensions/zentui/footer-layout";
 import { truncateFooterText } from "../extensions/zentui/footer-text";
 import { emptyGitStatus } from "../extensions/zentui/git";
 import { createInitialState } from "../extensions/zentui/state";
+import { installTextWidth } from "../extensions/zentui/text-width";
 
 vi.mock("@earendil-works/pi-tui", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@earendil-works/pi-tui")>();
 	return { ...actual, truncateToWidth: vi.fn(actual.truncateToWidth) };
 });
+
+// The setup file installed the unmocked helpers; route the shared modules through the spy.
+installTextWidth({ visibleWidth, truncateToWidth });
 
 const actualTui =
 	await vi.importActual<typeof import("@earendil-works/pi-tui")>("@earendil-works/pi-tui");

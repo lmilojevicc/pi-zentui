@@ -668,8 +668,7 @@ off. Do not add padding around the marker. Legacy `$sep` and optional-group
 formatting remain unchanged; see [conditional joining](./footer-format.md#conditional-joining)
 for chains, nested scopes, preserved ANSI/link styling, and boundaries.
 
-Pi and OMP support `$pr_number`, `$pr_url`, `$ci`, and `$token_rate` (see [live metadata](#live-metadata)). OMP additionally supports the [host template data](#omp-template-data) built-ins
-in all six slots and both Opencode metadata formats. These are separate from
+Pi supports `$pr_number`, `$pr_url`, `$ci`, and `$token_rate` (see [live metadata](#live-metadata)). These are separate from
 publisher aliases and are not included in `$extensions`.
 
 `$extensions` aggregates published custom values in deterministic key order.
@@ -912,11 +911,13 @@ rewrite templates.
 Minimalist's six slots, both Opencode metadata formats, and Starship wide and
 responsive compact templates support these explicit opt-in references:
 
-| Variable                | Pi                                                                                                      | OMP                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `$pr_number`, `$pr_url` | Open PR number and safe plain HTTPS URL for a non-default branch                                        | Same shared collector                                            |
-| `$ci`                   | `CI passing`, `CI running`, `CI failed`, `CI no checks`, or `CI stale`                                  | Same shared collector                                            |
-| `$token_rate`           | Completed model-work average for the current interaction, e.g. `48 tok/s avg`; unknown is `— tok/s avg` | Existing native last-assistant / streaming worker rate unchanged |
+| Variable                | Pi                                                                                                      |
+| ----------------------- | ------------------------------------------------------------------------------------------------------- |
+| `$pr_number`, `$pr_url` | Open PR number and safe plain HTTPS URL for a non-default branch                                        |
+| `$ci`                   | `CI passing`, `CI running`, `CI failed`, `CI no checks`, or `CI stale`                                  |
+| `$token_rate`           | Completed model-work average for the current interaction, e.g. `48 tok/s avg`; unknown is `— tok/s avg` |
+
+OMP does not supply these variables; they render empty there.
 
 No default or saved template is rewritten. For example:
 
@@ -1016,7 +1017,6 @@ metrics. After a mid-run model change, the next properly observed turn can
 establish a new current-model aggregate without another `agent_start`. Repaint
 polling is active only while streaming and demanded; retained rates and averages
 need no idle timer. These live metrics add no latency measurement; persisted summaries have their own snapshot schema.
-OMP's native `$token_rate` semantics are unchanged.
 
 ## Working line
 
@@ -1234,95 +1234,29 @@ entry as Normal, so this value never shows `EX`.
 
 ## Oh My Pi compatibility
 
-OMP 18.4.10+ uses `omp.ts` as a deliberately focused skin for **Editor, User messages, and Statusline only**. `/zentui` defaults to Editor and cycles through those three sections; `/zentui statusline` opens the canonical Footer owner. Footer-local Segments/Git controls and three-owner presets remain available. Working, thinking, selectors, turn summaries, and all-owner migration remain OMP-owned; their saved values are ignored by the focused runtime without being rewritten. Pi's full component set is unchanged.
+OMP 19.2+ loads `omp.ts`, which registers one composer shape named **Zentui** through OMP's public `registerComposerShape()` API and selects it with `ctx.ui.composer.setShape()` while `components.editor.enabled` is true. The shape paints the configured Editor style (Opencode, Opencode copy-friendly, Accent Rail, Minimalist) with the same frame renderers Pi uses. OMP owns the input rows, cursor, autocomplete and selection.
 
-`npm run omp:dev` launches with only this extension; `npm run omp:install-local` links the checkout with `omp plugin link`. OMP remaps shared Pi package imports to its own host modules, avoiding duplicate runtime classes/theme state.
+The Footer is separate from the Editor. OMP ignores `ctx.ui.setFooter()`, so `starship` draws the shared footer in a keyed `ctx.ui.setWidget()` widget below the composer. OMP attaches its own status line to the composer, which gives these combinations:
 
-| Surface       | OMP behavior                                                                                                                                                                                                                                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Editor        | All Zentui styles support OMP's built-in Box, Band, Claude, Pi, Borderless, Rule, Field, and Rail layouts, preserving multiline input, cursor markers, shell submission, and autocomplete. Public composer row capture leaves native input layout/preferences unchanged. Unknown/ambiguous chrome fails open; decorated mouse geometry is not guessed. |
-| Fast mode     | `$fast_mode` is `fast` for supported priority service and `ultrafast` for supported OpenAI ultrafast service. Other families' preferences, off/default/flex tiers, and unsupported models render empty. This reports the selected supported tier, not a latency guarantee.                                                                             |
-| User messages | Normal Markdown messages support Zentui styles. Native image, badge, synthetic, and unfamiliar message surfaces remain native.                                                                                                                                                                                                                         |
-| Statusline    | Starship replaces the native lower status slot and suppresses native attached status content; there is no persistent footer widget or duplicate main line. Hidden suppresses main status content and retains only permitted extension statuses; Native delegates exact native behavior. Editor enablement is independent.                              |
+| Footer     | Zentui Editor enabled                    | Zentui Editor disabled                           |
+| ---------- | ---------------------------------------- | ------------------------------------------------ |
+| `starship` | Zentui footer replaces OMP's status line | Zentui footer, below OMP's composer and its line |
+| `native`   | OMP's status line, drawn under the frame | OMP unchanged                                    |
+| `hidden`   | Neither                                  | OMP unchanged; it offers no way to hide its line |
 
-OMP's `setFooter()` is inert, so the adapter decorates exported native status renderers and restores only its own methods. Scope is established by matching session identity and mounted public `editor.composerFacts` identity. Verified ownership survives temporary dialog unmounting, but editor replacement, detached containers, session changes, and foreign method displacement release it; native startup/preview and other sessions remain untouched. The guarded runtime `session` field is the private compatibility boundary—changed/uninspectable shapes fail open to native. Native preferences/status maps are not rewritten. Extension statuses are recorded from successful public publications starting at extension initialization, including earlier `session_start` handlers; publications predating observation cannot be recovered. In TSP terminals, custom status is plain semantic composer text rather than ANSI frame/color parity; host-owned model-picker action/icon chrome remains native.
+When `composer.shape` in OMP's own settings is `claude`, `pi`, `borderless`, `rule`, `field` or `rail`, OMP also keeps its status bar under the composer in every row of this table. OMP always draws extension statuses itself.
 
-OMP has no public editor-factory getter. Zentui observes public setter descriptors across handler scopes and preserves expanded drafts for its observed editors. Initial replacement is OMP's normal last-writer-wins behavior: an opaque pre-existing editor factory cannot be recovered or wrapped. Once a later setter is observed, cleanup restores only Zentui-owned state. Handler-local dialog cancellation remains scoped to the invoking command.
+`npm run omp:dev` launches with only this extension; `npm run omp:install-local` links the checkout with `omp plugin link`. The OMP entry does not import pi-tui; width helpers come from `@oh-my-pi/pi-tui` through `extensions/zentui/text-width-omp.ts`, and Pi registers its own through `text-width-pi.ts`.
 
-### OMP template data
+`/zentui` in OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden` and `preset <opencode|opencode-copy-friendly|rail|minimalist>`. The interactive settings panel is Pi-only; edit `zentui.json` for other options.
 
-The following explicit Zentui names are available in Opencode/copy-friendly
-`metadataFormat`, all Minimalist slots, and Starship `format`/`compactFormat`.
-OMP segment IDs are not automatically template variables. These names are
-reserved built-ins, except the explicit `ci` alias compatibility rule; `$extensions` is unchanged.
-Pi supplies the [shared PR/CI and live rate variables](#live-metadata); other host-only or unavailable capabilities render empty.
-
-| Variable                   | Data and distinctions                                                                                                                                                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `$session_id`              | Current session's full ID, not its human-readable `$session_name`.                                                                                                                                                        |
-| `$pr_number`, `$pr_url`    | Current non-default branch's GitHub PR number and safe plain HTTPS URL.                                                                                                                                                   |
-| `$ci`                      | Shared GitHub PR-head CI state; see [live metadata](#live-metadata).                                                                                                                                                      |
-| `$subagent_count`          | Native active subagent badge count; background Bash/Eval jobs are not subagents. A known zero renders `0`.                                                                                                                |
-| `$token_rate`              | Output tokens/second, for example `42.5 tok/s`. Uses OMP's last-assistant average; observed live Vibe workers add the current streaming main rate, not an idle previous reply. Unknown timings remain empty.              |
-| `$active_time`             | Native accumulated active-processing time, including the open interval and excluding idle time, for example `1m 5s`. Not wall-clock `$session_duration` or current/completed `$turn_duration`; a known zero renders `0s`. |
-| `$hostname`                | Machine hostname without the username.                                                                                                                                                                                    |
-| `$usage_quota`             | Proven current-provider/model/account quota windows, for example `5 Hour: 80% left`. Distinct from independently consented `$codex_quota`.                                                                                |
-| `$collaboration`           | Native role and participant count, for example `host · 3 participants`; participants include the host.                                                                                                                    |
-| `$stream_state`            | Native publisher state and remote viewer count. `live · 0 viewers` is active; no publisher renders empty.                                                                                                                 |
-| `$vim_mode`                | Current native editor `insert`, `normal`, `visual`, or `visual-line` state. Disabled Vim renders empty.                                                                                                                   |
-| `$plan_mode`, `$goal_mode` | `Plan`/`Goal`, or `Plan paused`/`Goal paused` when the native paused state is known.                                                                                                                                      |
-| `$prewalk_mode`            | `Prewalk` while the attached session has a Prewalk target.                                                                                                                                                                |
-| `$vibe_mode`               | `Vibe` while enabled.                                                                                                                                                                                                     |
-| `$loop_mode`               | `Loop waiting`, `Loop running`, or `Loop paused`; no loop renders empty.                                                                                                                                                  |
-
-Defaults and saved templates are never augmented. Add only the desired variables,
-with optional groups around labels:
-
-```json
-{
-	"components": {
-		"editor": {
-			"styles": {
-				"opencode": {
-					"metadataFormat": "$model( · $session_id)( · PR #$pr_number)( · $subagent_count agents)( · $active_time)( · $token_rate)( · $vim_mode)"
-				}
-			}
-		},
-		"footer": {
-			"styles": {
-				"starship": {
-					"format": "$cwd( · PR #$pr_number)( · $plan_mode)( · $goal_mode)( · $loop_mode)$fill$context",
-					"compactFormat": "$cwd$wrap(PR #$pr_number)$wrap($active_time)$wrap($token_rate)"
-				}
-			}
-		}
-	}
-}
-```
-
-PR/CI data uses the [shared demand-controlled collector](#live-metadata), requiring a matching GitHub remote, `gh`, and read access. It captures and rechecks full repository/branch/remote/HEAD identity, caches PR results for 30 seconds and successful repo metadata for five minutes, and invalidates on observed project/branch changes. No PR, default/detached branches,
-unavailable tooling, or lookup failure renders empty rather than a placeholder.
-
-**`$usage_quota` is opt-in by explicit template reference.** It uses the current
-native session's public usage-report API and declared public account-routing
-capability, never credentials/keys or private native quota caches. OMP may refresh
-authenticated reports from its configured providers on a cache miss. Successful
-snapshots are cached for up to five minutes, shortened by window resets; there
-is no additional polling timer or default request. Missing identity, ambiguous
-accounts, mismatched provider/model scopes, failures, and expired windows omit
-the affected data. A real zero remaining quota stays visible. The Editor and
-Footer's `$codex_quota` toggles remain separate and are not changed.
-
-Session ID/hostname use public context/OS data. Other fields require a verified
-native component/session/editor association even when Footer is Native or Hidden.
-Current public Vim/session getters take precedence where supported; native
-Plan/Goal/Vibe pause flags, Loop, collaboration, stream state, and worker-rate
-callbacks are observed only after successful public publications. Publications
-predating observation cannot be recovered from private fields. Plan/Goal/Vibe
-snapshots reset with session identity; native UI-global states stay local to
-their component across focus changes. Locked or displaced setters disable
-observation, and disposal restores only still-owned descriptors. All rendered
-text follows the consuming component's sanitization and local colors.
+| Surface          | OMP behavior                                                                                                                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Editor           | All four styles. Border color follows OMP's composer state instead of Zentui's thinking-level color. Polished styles have no blank row above the input, no viewport indicators, and Minimalist loses one content column. Accent Rail has no quota row. |
+| Fast mode        | `$fast_mode` is `fast` for supported priority service and `ultrafast` for supported OpenAI ultrafast service.                                                                                                                                          |
+| Editor metadata  | Model, provider, thinking, fast mode, session name, context, tokens, cache hit rate, cost (Minimalist), project-relative paths, and Git branch/status/ahead/behind. Custom variables, `$codex_quota`, PR/CI and `$token_rate` are Pi-only.             |
+| Footer           | Starship wide and compact layouts, with their segments, colors and formats. Custom variables, extension statuses, `$codex_quota`, PR/CI, `$token_rate` and `$auto_compaction` are Pi-only and render empty.                                            |
+| Other components | User messages, Thinking, Working line, Tool display, and selector borders are not applied on OMP; their saved values are left untouched.                                                                                                               |
 
 ## Compatibility and migration
 

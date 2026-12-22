@@ -221,6 +221,7 @@ describe("working-line presets and frame generation", () => {
 
 	it("preserves whole-frame grapheme styling when Intl.Segmenter is unavailable", async () => {
 		vi.resetModules();
+		await import("../extensions/zentui/text-width-pi");
 		const fresh = await import("../extensions/zentui/working-line");
 		// biome-ignore lint/complexity/useArrowFunction: Intl.Segmenter is invoked as a constructor.
 		const segmenter = vi.spyOn(Intl, "Segmenter").mockImplementation(function () {

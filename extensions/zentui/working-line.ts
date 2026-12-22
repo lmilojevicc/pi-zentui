@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "./text-width.ts";
 import { workingLineColor } from "./component-colors.ts";
 import type {
 	ColorSpec,

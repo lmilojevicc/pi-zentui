@@ -9,7 +9,7 @@
  * The historical shared `icons.rail` fallback stays untouched.
  */
 
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type { ZentuiConfig } from "./config.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
 

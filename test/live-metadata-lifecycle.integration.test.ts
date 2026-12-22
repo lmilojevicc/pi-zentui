@@ -47,7 +47,6 @@ import {
 	ZENTUI_VARIABLE_EVENT,
 } from "../extensions/zentui/custom-variables";
 import zentui, { type ZentuiHost } from "../extensions/zentui/index";
-import { createOmpUiAdapter } from "../extensions/zentui/omp-ui";
 
 type Editor = {
 	render(width: number): string[];
@@ -58,7 +57,7 @@ type Editor = {
 type Factory = (...args: never[]) => Editor;
 type Handler = (event: unknown, ctx: unknown) => unknown;
 const head = "a".repeat(40);
-function harness(mode = "tui", omp = false, host: ZentuiHost = {}) {
+function harness(mode = "tui", host: ZentuiHost = {}) {
 	const exec = vi.fn(async (command: string, args: string[]) => {
 		const result = (stdout: string) => ({ code: 0, stdout });
 		if (command === "git") {
@@ -154,12 +153,11 @@ function harness(mode = "tui", omp = false, host: ZentuiHost = {}) {
 		setWorkingMessage: vi.fn(),
 		setWorkingVisible: vi.fn(),
 	};
-	const adapter = omp ? createOmpUiAdapter(ui as never) : undefined;
 	const ctx = {
 		mode,
 		hasUI: mode === "tui",
 		cwd: "/tmp/zentui-variable-test",
-		ui: adapter?.ui ?? ui,
+		ui,
 		sessionManager: SessionManager.inMemory("/tmp/zentui-variable-test"),
 		model: { id: "test-model", provider: "test", contextWindow: 100_000 },
 		getContextUsage: () => ({ tokens: 1000, contextWindow: 100_000, percent: 1 }),
@@ -190,7 +188,6 @@ function harness(mode = "tui", omp = false, host: ZentuiHost = {}) {
 		renderFooter: () => footer?.render(100).join("\n") ?? "",
 		async emit(name: string, payload: unknown = {}) {
 			for (const handler of handlers.get(name) ?? []) await handler(payload, ctx);
-			if (name === "session_shutdown") adapter?.dispose();
 		},
 		capability(key = "@scope/usage:quota") {
 			const probe = { supported: false, active: false, key };
@@ -829,7 +826,7 @@ it("retains the live estimate marker through tools/turns without changing the co
 it("generation-guards stale host subscriptions and aborts queued invalidation on shutdown", async () => {
 	const callbacks: Array<() => void> = [];
 	const unsubscribed = vi.fn();
-	const h = harness("tui", false, {
+	const h = harness("tui", {
 		subscribeProjectChanges(callback) {
 			callbacks.push(callback);
 			return unsubscribed;
@@ -899,7 +896,7 @@ it.each([false, true])(
 		if (!runtime.config) throw new Error("missing config");
 		runtime.config.components.editor.enabled = enabled;
 		runtime.config.components.footer.style = enabled ? "starship" : "native";
-		const omp = harness("tui", false, { skinOnly: true });
+		const omp = harness("tui", { skinOnly: true });
 		expect(omp.registeredEvents().has("session_before_compact")).toBe(false);
 		expect(omp.registeredEvents().has("session_before_switch")).toBe(false);
 		const pi = harness();

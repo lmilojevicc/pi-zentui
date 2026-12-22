@@ -119,7 +119,7 @@ pi install git:github.com/lmilojevicc/pi-zentui
 
 ### Oh My Pi
 
-Requires OMP **18.4.10 or newer**. From this checkout:
+Requires OMP **19.2.0 or newer**. From this checkout:
 
 ```bash
 # Try without changing installed plugins
@@ -131,13 +131,9 @@ npm run omp:install-local
 
 OMP loads `omp.ts` through the package's `omp.extensions` manifest; Pi keeps its existing entrypoint. Configuration is separate: `~/.omp/agent/zentui.json` by default, or the active OMP profile's agent directory.
 
-The OMP port is deliberately a small skin: **Editor, User messages, and Statusline only**. `/zentui` has those three sections; Working, thinking, selectors, and summaries remain OMP-owned. Pi keeps the full Zentui component set. Saved choices for unsupported OMP surfaces are not rewritten.
+On OMP, Zentui provides the **Editor** and the **Footer**, independently of each other. The editor is a **Zentui** composer shape in all four styles (Opencode, copy-friendly, Accent Rail, Minimalist); OMP keeps its own input and autocomplete. The Starship footer draws below the composer. User messages, Thinking, Working line, Tool display and selector borders are Pi-only, and saved values for them are not rewritten.
 
-Opencode and Minimalist metadata include OMP's supported `fast`/`ultrafast` mode. Existing custom templates are unchanged; add `$fast_mode` explicitly where wanted. Statusline supports the same token independently.
-
-OMP also exposes opt-in [template data](./docs/configuration.md#omp-template-data) for session ID, PR number/URL, subagent count, token rate, active processing time, hostname, provider quota, Vim/OMP modes, and collaboration/stream state. Use the same named variables in Opencode metadata, Minimalist slots, or Starship wide/compact formats. Defaults are unchanged; `$usage_quota` explicitly opts into OMP's usage-report API, which may refresh authenticated reports.
-
-**Statusline → Starship** replaces OMP's native status content rather than adding another line. **Hidden** suppresses native main status content and shows only permitted extension statuses; **Native** restores OMP's own line. This works with Zentui Editor enabled or disabled. OMP's inert `setFooter()` API is adapted through guarded, session-scoped native renderer decoration; native settings and other sessions/previews are left alone. All built-in composer layouts are supported; unfamiliar frame/message shapes fail open. See [OMP compatibility](./docs/configuration.md#oh-my-pi-compatibility).
+`/zentui` on OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden`, and `preset <opencode|opencode-copy-friendly|rail|minimalist>`. The interactive settings panel is Pi-only. See [OMP compatibility](./docs/configuration.md#oh-my-pi-compatibility) for the exact differences from Pi.
 
 ## Configure
 

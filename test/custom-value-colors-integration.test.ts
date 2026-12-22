@@ -414,6 +414,7 @@ it.each(MINIMALIST_FORMAT_SLOTS)(
 
 it("keeps the rate present once and uses its override only in Static without segmentation", async () => {
 	vi.resetModules();
+	await import("../extensions/zentui/text-width-pi");
 	const fresh = await import("../extensions/zentui/working-line");
 	// biome-ignore lint/complexity/useArrowFunction: Intl.Segmenter is a constructor.
 	const segmenter = vi.spyOn(Intl, "Segmenter").mockImplementation(function () {

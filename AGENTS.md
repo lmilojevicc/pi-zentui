@@ -82,6 +82,7 @@ Use sparse `components.<owner>.colors` for owner-local Starship-style strings, h
 - `user-message.ts` intentionally patches `UserMessageComponent`; treat it as fragile and avoid changing it unless necessary.
 - Silent fallbacks are intentional for git/runtime/config failures so the UI does not break the session.
 - Relative imports in the shipped sources (`extensions/**` and `omp.ts`) must use explicit `.ts` specifiers (e.g. `./config.ts`). Pi loads this package through jiti, and extensionless or `.js` specifiers make it probe many candidate paths per import, which slows every session start. `test/import-specifiers.test.ts` guards this.
+- Modules reachable from `omp.ts` must not import `@earendil-works/pi-tui` at runtime (OMP 19.2 refuses to load it). Import `visibleWidth`/`truncateToWidth` from `./text-width.ts`; `index.ts` registers the Pi implementation through `text-width-pi.ts` and `omp.ts` the OMP one through `text-width-omp.ts`. `test/omp-import-closure.test.ts` guards this.
 
 ## Development
 

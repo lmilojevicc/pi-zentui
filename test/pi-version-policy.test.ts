@@ -32,7 +32,7 @@ describe("Pi minimum version policy", () => {
 			for (const scope of ["@earendil-works", "@oh-my-pi"]) {
 				expect(manifest.peerDependenciesMeta[`${scope}/${name}`]).toEqual({ optional: true });
 			}
-			expect(manifest.peerDependencies[`@oh-my-pi/${name}`]).toBe(">=18.4.10");
+			expect(manifest.peerDependencies[`@oh-my-pi/${name}`]).toBe(">=19.2.0");
 			expect(lock.packages[`node_modules/@oh-my-pi/${name}`].version).toBe(
 				manifest.devDependencies[`@oh-my-pi/${name}`],
 			);

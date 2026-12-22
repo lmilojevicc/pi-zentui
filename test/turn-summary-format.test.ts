@@ -11,8 +11,8 @@ import {
 	createTurnSummaryData,
 	formatTurnSummary,
 	isTurnSummaryData,
-	renderTurnSummaryEntry,
 } from "../extensions/zentui/interaction-summary";
+import { renderTurnSummaryEntry } from "../extensions/zentui/turn-summary-entry";
 import {
 	DEFAULT_TURN_SUMMARY_FORMAT,
 	normalizeTurnSummaryFormat,

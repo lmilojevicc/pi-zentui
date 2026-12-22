@@ -60,6 +60,8 @@ try {
 		mkdirSync(join(cwd, "test"));
 		cpSync(join(root, "test/fixtures"), join(cwd, "test/fixtures"), { recursive: true });
 		for (const test of tests) cpSync(join(root, "test", test), join(cwd, "test", test));
+		for (const file of ["vitest.config.ts", "test/setup-text-width.ts"])
+			cpSync(join(root, file), join(cwd, file));
 		cpSync(join(root, "test/tool-display-fixture.ts"), join(cwd, "test/tool-display-fixture.ts"));
 		cpSync(
 			join(root, "test/tool-display-context-fixture.ts"),
