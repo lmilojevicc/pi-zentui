@@ -40,7 +40,11 @@ import {
 } from "@earendil-works/pi-tui";
 import { ANSI_SGR_PATTERN } from "./ansi-utils.ts";
 import { renderEditDiffResult, renderWriteDiffResult } from "./diff-renderer.ts";
-import { pendingArgumentLines } from "./pending-arguments.ts";
+import {
+	pendingArgumentLines,
+	pendingArgumentRows,
+	type PendingRowCache,
+} from "./pending-arguments.ts";
 import { PresentationText as Text } from "./presentation-text.ts";
 import { record as toRecord } from "./presets.ts";
 import {
@@ -257,32 +261,74 @@ export function buildPendingDiffCallComponent(
 	return container;
 }
 
-/** Render only arguments already received from the model. Never imply a comparison with disk. */
+const MAX_PENDING_ARGUMENT_ROWS = 8000;
+const pendingRowCaches = new WeakMap<object, PendingRowCache>();
+/** The host keeps one `state` object per tool row, so parallel calls never share a cache. */
+function pendingRowCacheFor(state: unknown): PendingRowCache {
+	const key = state !== null && typeof state === "object" ? state : undefined;
+	const cache = (key && pendingRowCaches.get(key)) ?? { lines: [] };
+	if (key) pendingRowCaches.set(key, cache);
+	return cache;
+}
+
+/**
+ * Render only arguments already received from the model. Never imply a comparison with disk;
+ * `notice` replaces the heading when a comparison was made but could not be projected.
+ */
 export function buildPendingArgumentCallComponent(
 	summary: string,
 	tool: "write" | "edit",
 	args: unknown,
-	expanded: boolean,
+	context: ToolRenderContextLike,
 	config: ToolDisplayConfig,
 	theme: RenderTheme,
-): Text | undefined {
+	notice?: string,
+): Component | undefined {
+	const expanded = context.expanded === true;
 	const lineLimit = expanded
 		? Math.min(config.expandedPreviewMaxLines || 4000, 4000)
 		: config.diffCollapsedLines;
 	const { lines, capped } = pendingArgumentLines(tool, args, lineLimit);
 	if (!lines.length && !capped) return undefined;
+	const rowLimit = expanded ? MAX_PENDING_ARGUMENT_ROWS : lineLimit;
+	const cache = pendingRowCacheFor(context.state);
 	const colors = { "": "toolOutput", "- ": "toolDiffRemoved", "+ ": "toolDiffAdded" };
-	const rendered = [
-		summary,
-		"",
-		theme.fg("muted", `↳ proposed ${tool} (file not compared)`),
-		...lines.map(({ marker, text }) => theme.fg(colors[marker], `${marker}${text}`)),
-	];
-	if (capped)
-		rendered.push(
-			theme.fg("muted", expanded ? "… (preview capped)" : "… (Ctrl+O to expand; preview bounded)"),
-		);
-	return textResult(rendered.join("\n"));
+	const header = new Container();
+	header.addChild(new Text(summary, 0, 0));
+	header.addChild(new Spacer(1));
+	header.addChild(
+		new Text(
+			notice
+				? theme.fg("warning", notice)
+				: theme.fg("muted", `↳ proposed ${tool} (file not compared)`),
+			0,
+			0,
+		),
+	);
+	const hint = new Text(
+		theme.fg("muted", expanded ? "… (preview capped)" : "… (Ctrl+O to expand; preview bounded)"),
+		0,
+		0,
+	);
+	let layout: { width: number; rows: string[] } | undefined;
+	return {
+		invalidate() {
+			layout = undefined;
+			header.invalidate();
+			hint.invalidate();
+		},
+		render(width) {
+			if (layout?.width === width) return layout.rows.slice();
+			const body = pendingArgumentRows(lines, rowLimit, width, cache);
+			const rows = [
+				...header.render(width),
+				...body.rows.map(({ marker, text }) => theme.fg(colors[marker], text)),
+				...(capped || body.capped ? hint.render(width) : []),
+			];
+			layout = { width, rows };
+			return rows.slice();
+		},
+	};
 }
 
 export function formatLineCountSuffix(lineCount: number, theme: RenderTheme): string {

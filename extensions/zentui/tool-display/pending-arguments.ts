@@ -1,3 +1,4 @@
+import { boundedWrap } from "./bounds.ts";
 import { record } from "./presets.ts";
 import { boundedPresentationSource, graphemePrefix } from "./source-bounds.ts";
 
@@ -7,6 +8,11 @@ type Marker = "" | "- " | "+ ";
 interface ArgumentLine {
 	marker: Marker;
 	text: string;
+}
+/** Uncolored wraps of one tool call's preview lines, so a delta only lays out what it changed. */
+export interface PendingRowCache {
+	width?: number;
+	lines: { source: string; limit: number; rows: string[]; capped: boolean }[];
 }
 
 /** Preview only the arguments already received from the model, without any disk access. */
@@ -50,4 +56,55 @@ export function pendingArgumentLines(tool: "write" | "edit", args: unknown, line
 		append(edit.newText, "+ ");
 	}
 	return { lines, capped: capped || end < edits.length };
+}
+
+/** Wrap preview lines into at most `rowLimit` visual rows. */
+export function pendingArgumentRows(
+	lines: readonly ArgumentLine[],
+	rowLimit: number,
+	width: number,
+	cache: PendingRowCache,
+) {
+	if (cache.width !== width) {
+		cache.width = width;
+		cache.lines = [];
+	}
+	cache.lines.length = lines.length;
+	const rows: ArgumentLine[] = [];
+	let capped = false;
+	let runLimit = rowLimit;
+	for (let i = 0; i < lines.length; i++) {
+		const { marker, text } = lines[i];
+		if (marker !== lines[i - 1]?.marker) {
+			let next = i;
+			while (lines[next]?.marker === marker) next++;
+			const remaining = rowLimit - rows.length;
+			// Like the source budget, leave replacement text half of the remaining rows.
+			const reserve = marker === "- " && next < lines.length ? Math.ceil(remaining / 2) : 0;
+			runLimit = rowLimit - reserve;
+		}
+		const limit = runLimit - rows.length;
+		if (limit <= 0) {
+			capped = true;
+			continue;
+		}
+		const source = `${marker}${text}`;
+		let entry = cache.lines[i];
+		if (entry?.source !== source || entry.limit !== limit) {
+			// Sanitized text can still carry SGR; without it, the only escape left in a row is the
+			// reset added by clipping, which would end the card background.
+			const plain = source.replace(/\x1b\[?[0-9;]*m?/g, "").replace(/\t/g, "   ");
+			const wrapped = boundedWrap(plain, width, limit, true);
+			entry = {
+				source,
+				limit,
+				rows: wrapped.lines.map((row) => row.replaceAll("\x1b[0m", "")),
+				capped: wrapped.capped,
+			};
+			cache.lines[i] = entry;
+		}
+		capped ||= entry.capped;
+		for (const row of entry.rows) rows.push({ marker, text: row });
+	}
+	return { rows, capped };
 }

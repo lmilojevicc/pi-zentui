@@ -205,16 +205,19 @@ export function createToolDisplayRenderers(
 		capped = false,
 	): Component => {
 		if ((name !== "edit" && name !== "write") || !ctx.isPartial) return text(summary);
-		const argumentPreview = () =>
+		const argumentPreview = (notice?: string) =>
 			presentation.buildPendingArgumentCallComponent(
 				summary,
 				name,
 				args,
-				ctx.expanded,
+				ctx,
 				config(),
 				theme,
+				notice,
 			);
-		if (capped)
+		if (capped) {
+			const preview = argumentPreview();
+			if (preview) return preview;
 			return presentation.buildPendingDiffCallComponent(
 				summary,
 				{
@@ -227,6 +230,7 @@ export function createToolDisplayRenderers(
 				config(),
 				theme,
 			);
+		}
 		if (!ctx.argsComplete) return argumentPreview() ?? text(summary);
 		const preimage = resources.pending?.get(ctx.toolCallId, name, args, ctx.cwd);
 		const projected = projectPending(
@@ -236,7 +240,9 @@ export function createToolDisplayRenderers(
 		);
 		// A refused or unavailable file comparison must not hide the requested text.
 		if (projected.notice) {
-			const fallback = argumentPreview();
+			// A file that was read but does not fit the edit keeps its warning.
+			const compared = preimage && !preimage.notice;
+			const fallback = argumentPreview(compared ? projected.notice : undefined);
 			if (fallback) return fallback;
 		}
 		return presentation.buildPendingDiffCallComponent(

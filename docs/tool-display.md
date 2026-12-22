@@ -164,7 +164,9 @@ Symlinks, external, binary, special, unreadable, or oversized files are rejected
 While arguments stream or a preimage is unavailable, the pending card can show
 bounded `proposed write` content or `proposed edit` snippets from the arguments
 alone. The `file not compared` label means it is not a diff against the file on
-disk. Once a safe live preimage is available, the projected diff takes over.
+disk. Once a safe live preimage is available, the projected diff takes over; if
+the edit does not fit that file, the warning replaces the label above the snippets.
+Collapsed, the preview body uses at most `diffCollapsedLines` visual rows.
 Historical rendering never reads files to reconstruct an old preimage. For
 completed writes without a preimage, `↳ written` precedes an addition-only content
 grid (line numbers and configured addition indicators), sourced solely from call
