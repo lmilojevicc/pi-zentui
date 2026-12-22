@@ -1,4 +1,4 @@
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth } from "./text-width.ts";
 
 /** Close retained links before joining/padding footer fragments, even when truncation drops the final closure. */
 export function truncateFooterText(text: string, width: number, ellipsis: string): string {

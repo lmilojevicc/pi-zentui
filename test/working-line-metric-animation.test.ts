@@ -227,6 +227,7 @@ describe("working-line whole-row metric animation", () => {
 
 	it("uses the same whole-row renderer for TPS without Intl.Segmenter", async () => {
 		vi.resetModules();
+		await import("../extensions/zentui/text-width-pi");
 		const fresh = await import("../extensions/zentui/working-line");
 		// biome-ignore lint/complexity/useArrowFunction: Intl.Segmenter is invoked as a constructor.
 		const segmenter = vi.spyOn(Intl, "Segmenter").mockImplementation(function () {

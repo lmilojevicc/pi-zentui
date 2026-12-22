@@ -1,4 +1,4 @@
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type { MinimalistEditorStyleConfig } from "./config.ts";
 import { MAX_CUSTOM_VARIABLE_KEY_CODE_UNITS, MAX_CUSTOM_VARIABLES } from "./custom-variables.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";

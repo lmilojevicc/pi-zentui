@@ -1,6 +1,6 @@
 import { homedir, hostname, userInfo } from "node:os";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type {
 	ColorSource,
 	ColorSpec,

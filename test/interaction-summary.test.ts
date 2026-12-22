@@ -6,10 +6,10 @@ import {
 	InteractionMetricsTracker,
 	isTurnSummaryData,
 	parseAssistantMessageTokens,
-	renderTurnSummaryEntry,
 	subtractThoughtIntervalsWithinCap,
 	TURN_SUMMARY_ENTRY_TYPE,
 } from "../extensions/zentui/interaction-summary";
+import { renderTurnSummaryEntry } from "../extensions/zentui/turn-summary-entry";
 
 const stripTerminalSequences = stripVTControlCharacters;
 

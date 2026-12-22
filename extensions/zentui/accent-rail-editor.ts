@@ -1,5 +1,5 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import { renderCodexQuota } from "./codex-quota-display.ts";
 import {

@@ -1,6 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { type CodexQuota, hasCodexQuotaProvider } from "./codex-quota.ts";
 import { codexQuotaText, renderCodexQuota } from "./codex-quota-display.ts";
 import { componentColor } from "./component-colors.ts";
@@ -53,6 +52,7 @@ import type { LiveContextOverride } from "./live-context.ts";
 import { liveMetadataColor } from "./live-metadata-display.ts";
 import { type FooterState, modelLabelFor } from "./state.ts";
 import { renderStyleForSource } from "./style.ts";
+import { visibleWidth } from "./text-width.ts";
 
 const separatorText: Record<SeparatorStyle, string> = {
 	pipe: " | ",

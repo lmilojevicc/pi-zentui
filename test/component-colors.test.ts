@@ -19,9 +19,9 @@ import {
 import { renderEditorMetadataFormat } from "../extensions/zentui/editor-metadata-format";
 import { installFooter } from "../extensions/zentui/footer";
 import { emptyGitStatus } from "../extensions/zentui/git";
-import { renderTurnSummaryEntry } from "../extensions/zentui/interaction-summary";
 import { renderMinimalistFrame } from "../extensions/zentui/minimalist-editor";
 import { patchSelectorBorderStyle } from "../extensions/zentui/selector-border";
+import { renderTurnSummaryEntry } from "../extensions/zentui/turn-summary-entry";
 import { createInitialState } from "../extensions/zentui/state";
 import { renderPolishedEditorFrame } from "../extensions/zentui/ui";
 import {

@@ -5,6 +5,7 @@ import type {
 	Theme,
 } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
+import "./text-width-pi.ts";
 import { CodexQuotaCollector, editorWantsCodexQuota } from "./codex-quota.ts";
 import { CodexHeaderQuota } from "./codex-quota-headers.ts";
 import { componentColor } from "./component-colors.ts";
@@ -71,7 +72,7 @@ import {
 } from "./editor-transfer.ts";
 import { createExtensionStatusController } from "./extension-status-controller.ts";
 import { installFooter, installHiddenFooter } from "./footer.ts";
-import { compiledFooterFormat } from "./footer-format.ts";
+import { activeFooterReferences } from "./footer-references.ts";
 import {
 	buildSessionDurationLabel,
 	EventUsageTotalsController,
@@ -82,7 +83,6 @@ import type { HostTemplateValues } from "./host-template-values.ts";
 import {
 	createTurnSummaryData,
 	InteractionMetricsTracker,
-	renderTurnSummaryEntry,
 	TURN_SUMMARY_ENTRY_TYPE,
 } from "./interaction-summary.ts";
 import { LayeredEditorConsumer } from "./layered-editor.ts";
@@ -119,6 +119,7 @@ import { ThinkingExperimentalController } from "./thinking-experimental.ts";
 import { createToolDisplayController } from "./tool-display/controller.ts";
 import { nativeToolRenderers, toolDisplayHighlighter } from "./tool-display/host.ts";
 import { PendingPreimages } from "./tool-display/pending.ts";
+import { renderTurnSummaryEntry } from "./turn-summary-entry.ts";
 import { TurnSummaryRateTracker } from "./turn-summary-rate.ts";
 import { editorWantsContext, PolishedEditor, WrappedPolishedEditor } from "./ui.ts";
 import { installUserMessageStyle, removeUserMessageStyle } from "./user-message.ts";
@@ -173,35 +174,7 @@ function getZentuiEditorBaseFactory(factory: EditorFactory | undefined): EditorF
 	return (factory as ZentuiEditorFactory | undefined)?.[ZENTUI_EDITOR_BASE_FACTORY];
 }
 
-export function activeFooterReferences(config: ZentuiConfig): Set<string> {
-	const starship = config.components.footer.styles.starship;
-	const references = starship.format
-		? new Set(compiledFooterFormat(starship.format, FOOTER_FORMAT_ALIASES).references)
-		: new Set<string>([
-				...(starship.segments.cwd ? ["cwd"] : []),
-				...(starship.segments.gitBranch ? ["git_branch"] : []),
-				...(starship.segments.gitStatus ? ["git_status"] : []),
-				...(starship.segments.gitBranch || starship.segments.gitStatus ? ["git_state"] : []),
-				...(config.components.footer.codexQuota ? ["codex_quota"] : []),
-				...(starship.segments.sessionName ? ["session_name"] : []),
-				...(starship.segments.runtime ? ["runtime"] : []),
-				...(starship.segments.gitCommit ? ["git_commit"] : []),
-				...(starship.segments.gitMetrics ? ["git_metrics"] : []),
-				...(starship.segments.packageVersion ? ["package"] : []),
-				...(starship.segments.sessionDuration ? ["session_duration"] : []),
-				...(starship.segments.time ? ["time"] : []),
-				...(starship.segments.cost ? ["cost", "subscription"] : []),
-				...(starship.segments.tokens ? ["tokens"] : []),
-				...(starship.segments.context ? ["auto_compaction"] : []),
-			]);
-	if (starship.responsive) {
-		for (const name of compiledFooterFormat(starship.compactFormat, FOOTER_FORMAT_ALIASES)
-			.references) {
-			references.add(name);
-		}
-	}
-	return references;
-}
+export { activeFooterReferences };
 
 function isTuiContext(ctx: ExtensionContext): boolean {
 	try {

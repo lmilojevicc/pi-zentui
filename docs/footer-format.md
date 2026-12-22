@@ -54,8 +54,6 @@ Show model, provider, and active thinking level in the Footer:
 
 Add `$model $provider( $thinkingLevel)` to `components.footer.styles.starship.compactFormat` separately to keep these details in compact layouts. Defaults and the built-in Model info segment are unchanged.
 
-In OMP, include the independent fast-mode token with `/zentui format "$model $provider( $thinkingLevel)( · $fast_mode)"`. Add it to `compactFormat` separately if needed. `$fast_mode` uses the active model's service-tier family and OMP's model capability checks, not another provider family's saved priority preference.
-
 To keep metadata on the right, set both templates independently:
 
 ```json
@@ -117,37 +115,21 @@ The released flat `footerFormat` and `footerSegments` keys remain accepted only 
 
 Each variable renders its core value without prose prefixes such as `on` or `via`; add those words as literals.
 
-### Shared live metadata and OMP host data
+### Shared live metadata
 
-Pi and OMP supply `$pr_number`, `$pr_url`, and `$ci` through one passive, demand-controlled GitHub snapshot. Pi also supplies `$token_rate`: the current interaction’s completed model-work average (`48 tok/s avg`, or `— tok/s avg` when unknown), retained until a new interaction. It uses final output divided by summed observed call durations, including initial wait and client preparation but excluding tools/gaps; an in-flight call keeps the completed-calls-so-far aggregate, never a live estimate. Working line retains its separate recent live rate. OMP retains its native rate semantics. See [live metadata](./configuration.md#live-metadata) for identity/head qualification, TTLs, empty/stale/no-checks behavior and lifecycle limits. Templates opt in without rewriting defaults; disabled/native/unowned surfaces do not poll.
-
-OMP additionally supplies `$session_id`, `$subagent_count`,
-`$token_rate`, `$active_time`, `$hostname`, `$usage_quota`, `$collaboration`,
-`$stream_state`, `$vim_mode`, `$plan_mode`, `$prewalk_mode`, `$goal_mode`,
-`$vibe_mode`, and `$loop_mode`. These explicit built-ins also work in Opencode
-metadata and Minimalist slots; they are not aliases for OMP's segment IDs or
-third-party `$extensions`. Other Pi host-only and unsupported/inactive capabilities render empty.
-See the [data/source reference](./configuration.md#omp-template-data).
+Pi supplies `$pr_number`, `$pr_url`, and `$ci` through one passive, demand-controlled GitHub snapshot. Pi also supplies `$token_rate`: the current interaction’s completed model-work average (`48 tok/s avg`, or `— tok/s avg` when unknown), retained until a new interaction. It uses final output divided by summed observed call durations, including initial wait and client preparation but excluding tools/gaps; an in-flight call keeps the completed-calls-so-far aggregate, never a live estimate. Working line retains its separate recent live rate. See [live metadata](./configuration.md#live-metadata) for identity/head qualification, TTLs, empty/stale/no-checks behavior and lifecycle limits. Templates opt in without rewriting defaults; disabled/native/unowned surfaces do not poll.
 
 For example:
 
 ```json
 {
-	"format": "$cwd( · PR #$pr_number)( · $plan_mode)( · $loop_mode)$fill$context( · $active_time)( · $token_rate)",
-	"compactFormat": "$cwd$wrap(PR #$pr_number)$wrap($active_time)$wrap($token_rate)"
+	"format": "$cwd( · PR #$pr_number)$fill$context( · $token_rate)",
+	"compactFormat": "$cwd$wrap(PR #$pr_number)$wrap($token_rate)"
 }
 ```
 
-Keep `$session_id` separate from the session name and `$active_time` separate
-from wall-clock `$session_duration`. Optional groups hide unavailable fields,
-including missing PR/rate/quotas, without leaving their labels behind.
+Optional groups hide unavailable fields, including missing PR and rate values, without leaving their labels behind.
 `$pr_url` is safe plain HTTPS text, not an injected terminal hyperlink.
-
-Referencing `$usage_quota` explicitly opts into OMP's public usage-report API,
-which may refresh authenticated reports from configured providers. Snapshots
-are demand-driven and cached for up to five minutes, subject to window resets
-and current provider/model/account scope. Defaults make no new requests; this
-does not enable or configure the independent `$codex_quota` consent toggle.
 
 ### `$codex_quota` consent and freshness
 

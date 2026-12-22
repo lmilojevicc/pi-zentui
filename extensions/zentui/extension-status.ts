@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "./text-width.ts";
 import type {
 	ExtensionStatusColorMode,
 	ExtensionStatusComponentConfig,

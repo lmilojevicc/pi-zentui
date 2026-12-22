@@ -1,13 +1,7 @@
 import type { AssistantMessage, AssistantMessageEvent } from "@earendil-works/pi-ai";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
 import { workingLineColor } from "./component-colors.ts";
-import type {
-	ColorSource,
-	ColorSpec,
-	PolishedTuiColors,
-	WorkingLineComponentConfig,
-} from "./config.ts";
+import type { PolishedTuiColors, WorkingLineComponentConfig } from "./config.ts";
 import { formatCount, formatElapsedDuration } from "./format.ts";
 import { isSafeSgrStylePrefix } from "./style.ts";
 import { normalizeTurnSummaryFormat, renderTurnSummaryFormat } from "./turn-summary-format.ts";
@@ -15,7 +9,6 @@ import { renderWorkingLineHigh } from "./working-line.ts";
 
 export const TURN_SUMMARY_ENTRY_TYPE = "zentui-turn-summary";
 const TURN_SUMMARY_VERSION = 4;
-const SGR_RESET = "\x1b[0m";
 
 export type InteractionTokens = Readonly<{ input: number; output: number }>;
 export type LiveTokenDisplay = Readonly<{
@@ -1061,32 +1054,6 @@ export function formatTurnSummary(data: TurnSummaryData | TurnSummaryMetrics): s
 			? ` · thought for ${formatElapsedDuration(data.thoughtDurationMs)}`
 			: "";
 	return ` Turn took ${formatElapsedDuration(data.durationMs)}${thought} · ↑${formatCount(data.input)} ↓${formatCount(data.output)}`;
-}
-
-export function renderTurnSummaryEntry(
-	entry: { data?: unknown },
-	themeOptions: unknown,
-	theme: Pick<Theme, "fg">,
-): Text | undefined {
-	if (!isTurnSummaryData(entry.data)) return undefined;
-	const text = formatTurnSummary(entry.data);
-	if (entry.data.version === 2 || entry.data.version === 3 || entry.data.version === 4) {
-		return new Text(`${entry.data.stylePrefix}${text}${SGR_RESET}`, 0, 0);
-	}
-	const options = (themeOptions ?? {}) as {
-		colorSource?: ColorSource;
-		workingLineHigh?: ColorSpec;
-	};
-	return new Text(
-		`${renderWorkingLineHigh(
-			theme,
-			options.colorSource === "theme" ? "theme" : "terminal",
-			options.workingLineHigh,
-			text,
-		)}${SGR_RESET}`,
-		0,
-		0,
-	);
 }
 
 /** Snapshot only the persisted summary's style; never mutate the live Working palette. */
