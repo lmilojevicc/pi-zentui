@@ -32,7 +32,6 @@
 		"lint": "oxlint --type-aware",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run --testTimeout=30000",
-		"test:behavior-compatibility": "node test/behavior-compatibility.mjs",
 		"test:thinking-experimental-tui": "node test/thinking-experimental-tui.mjs",
 		"test:thinking-experimental-diagnostics": "node test/thinking-experimental-loader-diagnostics.mjs",
 		"pi:dev": "node scripts/dev.mjs --bin pi --entry ./extensions/zentui/index.ts",
@@ -46,9 +45,9 @@
 		"prepublishOnly": "npm run verify && npm run pack:check"
 	},
 	"peerDependencies": {
-		"@earendil-works/pi-ai": ">=1.0.0",
-		"@earendil-works/pi-coding-agent": ">=1.0.0",
-		"@earendil-works/pi-tui": ">=1.0.0",
+		"@earendil-works/pi-ai": ">=1.10.0",
+		"@earendil-works/pi-coding-agent": ">=1.10.0",
+		"@earendil-works/pi-tui": ">=1.10.0",
 		"@oh-my-pi/pi-ai": ">=19.2.0",
 		"@oh-my-pi/pi-coding-agent": ">=19.2.0",
 		"@oh-my-pi/pi-tui": ">=19.2.0"
@@ -88,9 +87,9 @@
 		"access": "public"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-ai": "^1.0.3",
-		"@earendil-works/pi-coding-agent": "^1.0.3",
-		"@earendil-works/pi-tui": "^1.0.3",
+		"@earendil-works/pi-ai": "^1.10.0",
+		"@earendil-works/pi-coding-agent": "^1.10.0",
+		"@earendil-works/pi-tui": "^1.10.0",
 		"@oh-my-pi/pi-ai": "19.8.9",
 		"@oh-my-pi/pi-coding-agent": "19.8.9",
 		"@oh-my-pi/pi-tui": "19.8.9",

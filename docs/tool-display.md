@@ -19,7 +19,7 @@ and model-facing prompt metadata remain unchanged.
 
 The host must expose the public `registerToolRenderer(resolver)` API. Capability
 status reflects the actual host API, not package directories or install records.
-Pi 1.0.3 and 1.0.4 expose this contract; hosts without it keep native/predecessor
+Every supported Pi version exposes this contract; hosts without it keep native/predecessor
 rendering. OMP skin-only mode does not expose Tool display
 controls and retains saved preferences without applying them.
 
@@ -465,7 +465,7 @@ Initially native rows need recreation/rebuild/reload before acquiring Zentui ren
 When a predecessor slot is absent, modern Pi's callback-failure boundary invokes
 its own native call/result fallback (including arguments, collapsed limits,
 expansion hints, and image handling). This behavior is tested against public Pi
-1.0.3/1.0.4 components; Zentui does not import private fallback methods, fabricate a
+components; Zentui does not import private fallback methods, fabricate a
 native component, or throw from paint to request native restoration.
 Hand edits are loaded on the intended `/reload`, without mirroring or an extra
 reload. Disposing the runtime makes its registered closure permanently neutral;

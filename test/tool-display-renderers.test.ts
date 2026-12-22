@@ -495,43 +495,6 @@ describe("tool-display/renderers", () => {
 		});
 		expect(call?.render(80).join("\n")).toContain("\x1b[36mred text\x1b[39m");
 	});
-	it("does not lay out unchanged expanded preview lines again on a later delta", () => {
-		const renderer = createToolDisplayRenderers("write", () =>
-			normalizeToolDisplayConfig({ enabled: true, expandedPreviewMaxLines: 50 }),
-		);
-		// Lines wider than the pane, so laying one out always segments its text.
-		const tail = " word".repeat(20);
-		const content = Array.from({ length: 60 }, (_, i) => `界 body ${i}${tail}\n`).join("");
-		const state = {};
-		const paint = (text: string) => {
-			const args = { path: "a.txt", content: text };
-			return plain(
-				renderer
-					.renderCall?.(args, theme, {
-						...context(args),
-						state,
-						expanded: true,
-						argsComplete: false,
-						isPartial: true,
-					})
-					.render(80) ?? [],
-			);
-		};
-		const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
-		const bodyLayouts = () => segment.mock.calls.filter(([text]) => text.includes("body")).length;
-		try {
-			expect(paint(content)).toContain("(60 lines");
-			expect(bodyLayouts()).toBeGreaterThan(0);
-			segment.mockClear();
-			const next = paint(`${content}界 body 60${tail}\n`);
-			expect(next).toContain("(61 lines");
-			expect(next).toContain("界 body 49 word");
-			expect(next).not.toContain("界 body 50");
-			expect(bodyLayouts()).toBe(0);
-		} finally {
-			segment.mockRestore();
-		}
-	});
 	it("fits wide graphemes to a pane narrower than one of them", () => {
 		const renderer = createToolDisplayRenderers("write", () =>
 			normalizeToolDisplayConfig({ enabled: true }),

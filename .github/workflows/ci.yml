@@ -45,16 +45,16 @@ jobs:
       - name: Dry-run pack
         run: npm run pack:check
 
-  # The same suite under each terminal/glyph detection mode, in parallel instead
-  # of four runs in a row.
+  # The lockfile carries the newest Pi. Auto icons resolve to ASCII in a plain terminal and to
+  # Nerd glyphs in WezTerm; test/icons.test.ts covers the ZENTUI_NERD_FONTS overrides.
   test:
-    name: test (${{ matrix.mode }})
+    name: test (${{ matrix.terminal }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        mode: [auto-fallback, forced-ascii, known-nerd-terminal, forced-nerd]
+        terminal: [plain, wezterm]
 
     steps:
       - name: Checkout
@@ -71,35 +71,51 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Test ${{ matrix.mode }}
+      - name: Test
         env:
-          MODE: ${{ matrix.mode }}
+          TERMINAL: ${{ matrix.terminal }}
         run: |
           base=(env -u TERM_PROGRAM -u KITTY_WINDOW_ID -u ALACRITTY_SOCKET -u ZENTUI_NERD_FONTS TERM=dumb CI=true)
-          case "$MODE" in
-            auto-fallback)       "${base[@]}" npm test ;;
-            forced-ascii)        "${base[@]}" ZENTUI_NERD_FONTS=0 npm test ;;
-            known-nerd-terminal) "${base[@]}" TERM_PROGRAM=WezTerm npm test ;;
-            forced-nerd)         "${base[@]}" ZENTUI_NERD_FONTS=1 npm test ;;
-            *) echo "unknown mode $MODE" >&2; exit 1 ;;
+          case "$TERMINAL" in
+            plain)   "${base[@]}" npm test ;;
+            wezterm) "${base[@]}" TERM_PROGRAM=WezTerm npm test ;;
+            *) echo "unknown terminal $TERMINAL" >&2; exit 1 ;;
           esac
 
-  # The required check. One always-running job, so a failed, skipped or
-  # cancelled dependency can never report green.
-  verify:
-    if: always()
-    needs: [static, test]
+  # The full suite again on the oldest Pi that package.json declares support for.
+  minimum-pi:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 15
 
     steps:
-      - name: Require every check
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "results: $RESULTS"
-          for result in $RESULTS; do test "$result" = success; done
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install the minimum supported Pi
+        run: |
+          minimum=$(node -p "require('./package.json').peerDependencies['@earendil-works/pi-coding-agent'].replace('>=', '')")
+          for name in pi-ai pi-coding-agent pi-tui; do
+            npm pkg set "devDependencies.@earendil-works/$name=$minimum"
+          done
+          npm install --no-audit --no-fund
+          # Fails when an installed version differs from the exact pins above.
+          npm ls --depth=0 @earendil-works/pi-ai @earendil-works/pi-coding-agent @earendil-works/pi-tui
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+  # Real terminal coverage of Pi's private thinking renderer, on the minimum and the locked Pi.
   thinking-experimental-tui:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -122,82 +138,18 @@ jobs:
       - name: Test all-mode experimental actual TUI compatibility
         run: timeout --signal=TERM --kill-after=30s 15m npm run test:thinking-experimental-tui
 
-  behavior-component-compatibility:
+  # The required check. One always-running job, so a failed, skipped or
+  # cancelled dependency can never report green.
+  verify:
+    if: always()
+    needs: [static, test, minimum-pi, thinking-experimental-tui]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 2
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # Focused behavior coverage, not private-adapter or full-package certification.
-      - name: Test matched Pi 1.0.0 and 1.0.3 behavior components
-        run: npm run test:behavior-compatibility
-
-  supported-pi-compatibility:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        # The lockfile covers the newest Pi; these keep older hosts working.
-        pi-version: ["1.0.0", "1.0.3", "1.4.0"]
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Pin matching Pi package versions
+      - name: Require every check
         env:
-          PI_VERSION: ${{ matrix.pi-version }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          npm pkg set "devDependencies.@earendil-works/pi-ai=$PI_VERSION"
-          npm pkg set "devDependencies.@earendil-works/pi-coding-agent=$PI_VERSION"
-          npm pkg set "devDependencies.@earendil-works/pi-tui=$PI_VERSION"
-          npm pkg set "devDependencies.@earendil-works/pi-agent-core=$PI_VERSION"
-          # Match the public host family to avoid newer codemode declaration drift.
-          for name in chord pi-codemode pi-mcp pi-telemetry; do
-            npm pkg set "devDependencies.@earendil-works/$name=$PI_VERSION"
-          done
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Attest Pi package versions
-        env:
-          PI_VERSION: ${{ matrix.pi-version }}
-        run: |
-          npm ls --depth=0 @earendil-works/pi-ai @earendil-works/pi-coding-agent @earendil-works/pi-tui
-          node - <<'NODE'
-          const names = ["pi-ai", "pi-coding-agent", "pi-tui", "pi-agent-core", "chord", "pi-codemode", "pi-mcp", "pi-telemetry"]
-          for (const name of names) {
-            const pkg = require(`./node_modules/@earendil-works/${name}/package.json`)
-            if (pkg.version !== process.env.PI_VERSION) throw new Error(`${pkg.name}: ${pkg.version}`)
-            console.log(pkg.name, pkg.version)
-          }
-          NODE
-
-      - name: Typecheck supported Pi version
-        run: npm run typecheck
-
-      - name: Test supported Pi version
-        run: timeout --signal=TERM --kill-after=30s 15m npm test
+          echo "results: $RESULTS"
+          for result in $RESULTS; do test "$result" = success; done

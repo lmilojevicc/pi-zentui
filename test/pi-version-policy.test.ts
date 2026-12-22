@@ -4,10 +4,6 @@ import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
-const compatibilityScripts = [
-	"test/behavior-compatibility.mjs",
-	"test/thinking-experimental-tui.mjs",
-];
 
 const ompPackages = ["pi-ai", "pi-coding-agent", "pi-tui"].map((name) => `@oh-my-pi/${name}`);
 
@@ -24,11 +20,11 @@ function expectCoherentOmpPins(pins: string[], minimum: string) {
 }
 
 describe("Pi minimum version policy", () => {
-	it("declares 1.0.0 for all public peers and keeps optional lock metadata synchronized", () => {
+	it("declares 1.10.0 for all public peers and keeps optional lock metadata synchronized", () => {
 		const manifest = JSON.parse(read("package.json"));
 		const lock = JSON.parse(read("package-lock.json"));
 		for (const name of ["pi-ai", "pi-coding-agent", "pi-tui"]) {
-			expect(manifest.peerDependencies[`@earendil-works/${name}`]).toBe(">=1.0.0");
+			expect(manifest.peerDependencies[`@earendil-works/${name}`]).toBe(">=1.10.0");
 			for (const scope of ["@earendil-works", "@oh-my-pi"]) {
 				expect(manifest.peerDependenciesMeta[`${scope}/${name}`]).toEqual({ optional: true });
 			}
@@ -66,48 +62,28 @@ describe("Pi minimum version policy", () => {
 		expect(() => expectCoherentOmpPins(pins, "18.4.10")).toThrow();
 	});
 
-	it("retains all compatibility jobs at exact 1.0.0 and 1.0.3, plus the previous minor", () => {
+	it("tests the declared minimum and the locked Pi, and requires every job", () => {
 		const ci = read(".github/workflows/ci.yml");
-		for (const job of [
-			"thinking-experimental-tui",
-			"behavior-component-compatibility",
-			"supported-pi-compatibility",
-		]) {
-			expect(ci).toContain(`  ${job}:`);
-		}
-		// The lockfile carries the newest Pi; the matrix keeps the minimum, 1.0.3 and 1.4.
-		expect(ci).toContain('pi-version: ["1.0.0", "1.0.3", "1.4.0"]');
-		expect(ci).toContain("run: npm run typecheck");
-		expect(ci).toContain("15m npm test");
-		for (const path of compatibilityScripts) {
-			expect(read(path)).toContain('?? ["1.0.0", "1.0.3"]');
-		}
+		const jobs = [...ci.slice(ci.indexOf("\njobs:")).matchAll(/^ {2}([\w-]+):$/gm)].map(
+			([, job]) => job,
+		);
+		const required = /needs: \[(.*)\]/.exec(ci)?.[1].split(", ") ?? [];
+		expect(jobs).toEqual([...required, "verify"]);
+		expect(required).toEqual(["static", "test", "minimum-pi", "thinking-experimental-tui"]);
+		// Versions come from the manifest and the lockfile, so no job can keep testing a dropped Pi.
+		expect(ci).toContain("peerDependencies['@earendil-works/pi-coding-agent']");
+		expect(ci.replace(/ # v[\d.]+$/gm, "")).not.toMatch(/\d+\.\d+\.\d+/);
+		expect(read("test/thinking-experimental-tui.mjs")).toContain("?? supportedVersions()");
 	});
 
-	it("removes retired default-lane setup without weakening public-family pins", () => {
-		for (const path of [".github/workflows/ci.yml", ...compatibilityScripts]) {
-			const source = read(path);
-			expect(source).not.toMatch(/0\.\d+\.\d+/);
-			expect(source).not.toContain("pi-server");
-			expect(source).not.toContain('startsWith("1.")');
-			for (const name of ["pi-agent-core", "chord", "pi-codemode", "pi-mcp", "pi-telemetry"]) {
-				expect(source).toContain(name);
-			}
-		}
-	});
-
-	it("documents only the supported minimum and tested host matrix", () => {
+	it("documents the supported minimum", () => {
 		const readme = read("README.md");
 		const configuration = read("docs/configuration.md");
-		expect(readme).toContain("coding agent 1.0.0 or newer");
-		expect(readme).toContain("exact Pi versions 1.0.0 and 1.0.3");
-		expect(configuration).toContain("requires Pi 1.0.0 or newer");
-		expect(configuration).toContain("minimum is 1.0.0");
-		expect(configuration).toContain("matrix covers Pi 1.0.0 and 1.0.3");
+		expect(readme).toContain("coding agent 1.10.0 or newer");
+		expect(configuration).toContain("requires Pi 1.10.0 or newer");
+		expect(configuration).toContain("minimum is 1.10.0");
 		for (const source of [readme, configuration]) {
-			expect(source).not.toMatch(/(?:minimum is|requires Pi|coding agent) 0\.\d+\.\d+/);
-			expect(source).not.toMatch(/(?:exact Pi versions|supported Pi|matrix covers Pi) 0\./);
+			expect(source).not.toMatch(/(?:minimum is|requires Pi|coding agent) (?:0|1\.\d)\.\d+/);
 		}
-		expect(read("docs/tool-display.md")).not.toContain("older supported Pi hosts");
 	});
 });
