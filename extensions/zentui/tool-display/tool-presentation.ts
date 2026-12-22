@@ -45,7 +45,7 @@ import {
 	pendingArgumentRows,
 	type PendingRowCache,
 } from "./pending-arguments.ts";
-import { PresentationText as Text } from "./presentation-text.ts";
+import { FittedRows, PresentationText as Text } from "./presentation-text.ts";
 import { record as toRecord } from "./presets.ts";
 import {
 	compactOutputLines,
@@ -310,25 +310,14 @@ export function buildPendingArgumentCallComponent(
 		0,
 		0,
 	);
-	let layout: { width: number; rows: string[] } | undefined;
-	return {
-		invalidate() {
-			layout = undefined;
-			header.invalidate();
-			hint.invalidate();
-		},
-		render(width) {
-			if (layout?.width === width) return layout.rows.slice();
-			const body = pendingArgumentRows(lines, rowLimit, width, cache);
-			const rows = [
-				...header.render(width),
-				...body.rows.map(({ marker, text }) => theme.fg(colors[marker], text)),
-				...(capped || body.capped ? hint.render(width) : []),
-			];
-			layout = { width, rows };
-			return rows.slice();
-		},
-	};
+	return new FittedRows((width) => {
+		const body = pendingArgumentRows(lines, rowLimit, width, cache);
+		return [
+			...header.render(width),
+			...body.rows.map(({ marker, text }) => theme.fg(colors[marker], text)),
+			...(capped || body.capped ? hint.render(width) : []),
+		];
+	});
 }
 
 export function formatLineCountSuffix(lineCount: number, theme: RenderTheme): string {

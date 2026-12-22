@@ -532,6 +532,21 @@ describe("tool-display/renderers", () => {
 			segment.mockRestore();
 		}
 	});
+	it("fits wide graphemes to a pane narrower than one of them", () => {
+		const renderer = createToolDisplayRenderers("write", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = { path: "a.txt", content: "界界\n👨‍👩‍👧 x\n" };
+		const call = renderer.renderCall?.(args, theme, {
+			...context(args),
+			expanded: true,
+			argsComplete: false,
+			isPartial: true,
+		});
+		for (const width of [1, 2, 3, 7])
+			for (const row of call?.render(width) ?? [])
+				expect(visibleWidth(row)).toBeLessThanOrEqual(width);
+	});
 	it.each([false, true])(
 		"keeps the streamed preview when a write passes the metadata limits (expanded=%s)",
 		(expanded) => {

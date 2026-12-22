@@ -28,7 +28,7 @@ import { type CodeHighlighter, safeWidth } from "./bounds.ts";
 import { renderWriteDiffResult } from "./diff-renderer.ts";
 import type { ToolRenderers } from "./host-contract.ts";
 import { type PendingPreimages, projectPending } from "./pending.ts";
-import { PresentationText as Text } from "./presentation-text.ts";
+import { FittedRows, PresentationText as Text } from "./presentation-text.ts";
 import { record } from "./presets.ts";
 import {
 	extractTextOutputInfo,
@@ -88,9 +88,11 @@ export function boundedComponent(component: Component, safetyRows: number): Comp
 			if (component instanceof Text) return rows;
 			// Normal upstream rows pass through byte-for-byte; hard output guard is safety-only.
 			if (rows.length <= 20_000)
-				return rows.map((line) =>
-					visibleWidth(line) > width ? truncateToWidth(line, width, "") : line,
-				);
+				return component instanceof FittedRows
+					? rows
+					: rows.map((line) =>
+							visibleWidth(line) > width ? truncateToWidth(line, width, "") : line,
+						);
 			return [...rows.slice(0, 20_000), truncateToWidth("… (preview output omitted)", width, "")];
 		},
 	};

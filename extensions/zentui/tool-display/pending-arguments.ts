@@ -1,3 +1,4 @@
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { boundedWrap } from "./bounds.ts";
 import { record } from "./presets.ts";
 import { boundedPresentationSource, graphemePrefix } from "./source-bounds.ts";
@@ -98,7 +99,13 @@ export function pendingArgumentRows(
 			entry = {
 				source,
 				limit,
-				rows: wrapped.lines.map((row) => row.replaceAll("\x1b[0m", "")),
+				// Fit rows here, once per line: a wide grapheme can exceed a very narrow pane.
+				rows: wrapped.lines.map((row) =>
+					(visibleWidth(row) > width ? truncateToWidth(row, width, "") : row).replaceAll(
+						"\x1b[0m",
+						"",
+					),
+				),
 				capped: wrapped.capped,
 			};
 			cache.lines[i] = entry;
