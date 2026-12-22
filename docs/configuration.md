@@ -1252,8 +1252,9 @@ When `composer.shape` in OMP's own settings is `claude`, `pi`, `borderless`, `ru
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Editor           | All four styles. Border color follows OMP's composer state instead of Zentui's thinking-level color. Polished styles have no blank row above the input, no viewport indicators, and Minimalist loses one content column. Accent Rail has no quota row. |
 | Fast mode        | `$fast_mode` is `fast` for supported priority service and `ultrafast` for supported OpenAI ultrafast service.                                                                                                                                          |
-| Editor metadata  | Model, provider, thinking, fast mode, session name, context, tokens, cache hit rate, cost (Minimalist), and Git branch/status/ahead/behind. Custom variables, `$codex_quota`, PR/CI, `$token_rate` and project-relative paths are Pi-only.             |
-| Other components | User messages, Thinking, Working line, Tool display, selector borders, and the Footer are not applied on OMP; their saved values are left untouched.                                                                                                   |
+| Editor metadata  | Model, provider, thinking, fast mode, session name, context, tokens, cache hit rate, cost (Minimalist), project-relative paths, and Git branch/status/ahead/behind. Custom variables, `$codex_quota`, PR/CI and `$token_rate` are Pi-only.             |
+| Footer           | Starship wide and compact layouts, with their segments, colors and formats. Custom variables, extension statuses, `$codex_quota`, PR/CI, `$token_rate` and `$auto_compaction` are Pi-only and render empty.                                            |
+| Other components | User messages, Thinking, Working line, Tool display, and selector borders are not applied on OMP; their saved values are left untouched.                                                                                                               |
 
 ## Compatibility and migration
 
