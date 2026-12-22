@@ -204,8 +204,16 @@ export function createToolDisplayRenderers(
 		theme: Theme,
 		capped = false,
 	): Component => {
-		if ((name !== "edit" && name !== "write") || !ctx.argsComplete || !ctx.isPartial)
-			return text(summary);
+		if ((name !== "edit" && name !== "write") || !ctx.isPartial) return text(summary);
+		const argumentPreview = () =>
+			presentation.buildPendingArgumentCallComponent(
+				summary,
+				name,
+				args,
+				ctx.expanded,
+				config(),
+				theme,
+			);
 		if (capped)
 			return presentation.buildPendingDiffCallComponent(
 				summary,
@@ -219,12 +227,18 @@ export function createToolDisplayRenderers(
 				config(),
 				theme,
 			);
+		if (!ctx.argsComplete) return argumentPreview() ?? text(summary);
 		const preimage = resources.pending?.get(ctx.toolCallId, name, args, ctx.cwd);
 		const projected = projectPending(
 			name,
 			args,
 			preimage ?? { notice: "Preview unavailable: no live preimage." },
 		);
+		// A refused or unavailable file comparison must not hide the requested text.
+		if (projected.notice) {
+			const fallback = argumentPreview();
+			if (fallback) return fallback;
+		}
 		return presentation.buildPendingDiffCallComponent(
 			summary,
 			{
