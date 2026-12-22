@@ -44,6 +44,10 @@ describe("persisted turn summary format and v4 validation", () => {
 		expect(renderTurnSummaryFormat("$token_rate", { ...metrics, averageTokenRate: 0 })).toBe(
 			" 0 tok/s avg",
 		);
+		expect(
+			renderTurnSummaryFormat(DEFAULT_TURN_SUMMARY_FORMAT, { ...metrics, cacheHitRate: 98.94 }),
+		).toBe(" Turn took 56s · thought for 10s · ↑7.1k ↓779 · cache hit 98.9%");
+		expect(renderTurnSummaryFormat("cache hit $cache_hit", metrics)).toBe(" cache hit ");
 	});
 	it("reuses optional/join/braced grammar and empties unknown names without execution", () => {
 		expect(
@@ -93,8 +97,16 @@ describe("persisted turn summary format and v4 validation", () => {
 		const { averageTokenRate: _, ...unknown } = record();
 		expect(isTurnSummaryData(unknown)).toBe(true);
 		expect(formatTurnSummary(unknown)).not.toContain("tok/s");
+		const cached = createTurnSummaryData(
+			{ ...metrics, cacheHitRate: 98.9 },
+			undefined,
+			theme,
+			mergeConfig({}).components.workingLine,
+			{} as never,
+		);
+		expect(formatTurnSummary(cached)).toContain("cache hit 98.9%");
 		for (const patch of [
-			{ version: 5 },
+			{ version: 6 },
 			{ extra: true },
 			{ format: "" },
 			{ format: "x".repeat(2049) },
@@ -105,6 +117,12 @@ describe("persisted turn summary format and v4 validation", () => {
 			expect(isTurnSummaryData({ ...record(), ...patch })).toBe(false);
 		}
 		expect(isTurnSummaryData({ ...record(), stylePrefix: "" })).toBe(true);
+		expect(isTurnSummaryData({ ...record(), cacheHitRate: 98.9 })).toBe(true);
+		for (const cacheHitRate of [undefined, -1, NaN, Infinity, "98.9"])
+			expect(isTurnSummaryData({ ...record(), cacheHitRate })).toBe(false);
+		const { cacheHitRate: _cache, ...legacyV4 } = record();
+		expect(isTurnSummaryData({ ...legacyV4, version: 4 })).toBe(true);
+		expect(isTurnSummaryData({ ...legacyV4, version: 4, cacheHitRate: 98.9 })).toBe(false);
 		for (const version of [2, 3])
 			expect(
 				isTurnSummaryData({

@@ -160,7 +160,7 @@ export function formatProviderLabel(provider: string | undefined): string {
 	);
 }
 
-function calculateCacheHitRate(
+export function calculateCacheHitRate(
 	input: number,
 	cacheRead: number,
 	cacheWrite: number,

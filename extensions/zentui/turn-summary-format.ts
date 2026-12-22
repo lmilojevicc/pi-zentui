@@ -1,10 +1,10 @@
 import { formatAverageTokenRate } from "./average-token-rate.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
 import { compiledFooterFormat, renderFormatTokens } from "./footer-format.ts";
-import { formatCount, formatElapsedDuration } from "./format.ts";
+import { formatCacheHitRate, formatCount, formatElapsedDuration } from "./format.ts";
 
 export const DEFAULT_TURN_SUMMARY_FORMAT =
-	"Turn took $turn_duration$join_sep(thought for $thought_duration)$join_sep(↑$input_tokens ↓$output_tokens)$join_sep$token_rate";
+	"Turn took $turn_duration$join_sep(thought for $thought_duration)$join_sep(↑$input_tokens ↓$output_tokens)$join_sep$token_rate$join_sep(cache hit $cache_hit)";
 export const MAX_TURN_SUMMARY_FORMAT_LENGTH = 2048;
 // Nested joined optional groups repeatedly evaluate children in the shared renderer.
 const MAX_TURN_SUMMARY_GROUP_DEPTH = 8;
@@ -30,6 +30,7 @@ export function renderTurnSummaryFormat(
 		input: number;
 		output: number;
 		averageTokenRate?: number;
+		cacheHitRate?: number;
 	},
 ): string {
 	const values: Record<string, string> = {
@@ -44,6 +45,12 @@ export function renderTurnSummaryFormat(
 			metrics.averageTokenRate < 0
 				? ""
 				: formatAverageTokenRate(metrics.averageTokenRate),
+		cache_hit:
+			metrics.cacheHitRate === undefined ||
+			!Number.isFinite(metrics.cacheHitRate) ||
+			metrics.cacheHitRate < 0
+				? ""
+				: formatCacheHitRate(metrics.cacheHitRate),
 		sep: " · ",
 		separator: " · ",
 	};

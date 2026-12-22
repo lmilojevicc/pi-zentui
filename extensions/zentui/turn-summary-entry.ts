@@ -13,7 +13,12 @@ export function renderTurnSummaryEntry(
 ): Text | undefined {
 	if (!isTurnSummaryData(entry.data)) return undefined;
 	const text = formatTurnSummary(entry.data);
-	if (entry.data.version === 2 || entry.data.version === 3 || entry.data.version === 4) {
+	if (
+		entry.data.version === 2 ||
+		entry.data.version === 3 ||
+		entry.data.version === 4 ||
+		entry.data.version === 5
+	) {
 		return new Text(`${entry.data.stylePrefix}${text}${SGR_RESET}`, 0, 0);
 	}
 	const options = (themeOptions ?? {}) as {

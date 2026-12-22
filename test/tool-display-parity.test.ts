@@ -176,6 +176,45 @@ const visibleText = (rows: readonly string[]) => rows.map((row) => row.replace(s
 const visibleWidths = (rows: readonly string[]) =>
 	rows.map((row) => row.replace(sgrPattern, "").length);
 
+// The pinned oracle's pending rows predate streamed arguments. For these short
+// fixtures, check the exact new visible rows independently, then compare every
+// remaining row to the original full-ANSI oracle as before.
+function withoutStreamedArguments(
+	rows: readonly string[],
+	fixture: Fixture,
+	label: string,
+): string[] {
+	if (
+		!fixture.partial ||
+		fixture.argsComplete ||
+		(fixture.name !== "write" && fixture.name !== "edit")
+	)
+		return rows.slice();
+	const payload: string[] = [];
+	const append = (value: unknown, marker = "") => {
+		if (typeof value !== "string") return;
+		const lf = value.replace(/\r/g, "");
+		if (!lf) return;
+		for (const line of lf.replace(/\n$/, "").split("\n")) payload.push(`${marker}${line}`.trim());
+	};
+	if (fixture.name === "write") append(fixture.args.content);
+	else {
+		const edits = Array.isArray(fixture.args.edits) ? fixture.args.edits : [fixture.args];
+		for (const { oldText, newText } of edits) {
+			append(oldText, "- ");
+			append(newText, "+ ");
+		}
+	}
+	if (!payload.length) return rows.slice();
+	const heading = `↳ proposed ${fixture.name} (file not compared)`;
+	const text = visibleText(rows).map((line) => line.trim());
+	const index = text.indexOf(heading);
+	expect(index, label).toBeGreaterThan(0);
+	const after = index + 1 + payload.length;
+	expect(text.slice(index - 1, after), label).toEqual(["", heading, ...payload]);
+	return [...rows.slice(0, index - 1), ...rows.slice(after)];
+}
+
 describe("tool-display pinned complete public-card parity", () => {
 	it("records unchanged upstream provenance and real reference palette", () => {
 		expect(data.provenance.commit).toBe("91cef7580078371f8dc49a8607222807ad6a424d");
@@ -470,8 +509,8 @@ describe("tool-display pinned complete public-card parity", () => {
 					row.setExpanded(fixture.expanded);
 					if (fixture.started) row.markExecutionStarted();
 					if (fixture.elapsed) vi.advanceTimersByTime(fixture.elapsed);
-					const rendered = row.render(fixture.width);
 					const label = `fixture${index} ${fixture.name}/${fixture.theme}/${fixture.width} ${JSON.stringify(fixture.config)}`;
+					const rendered = withoutStreamedArguments(row.render(fixture.width), fixture, label);
 					const wrapped = reflowingWrap ? wrapSnapshot[index] : undefined;
 					const baseline = wrapped ?? fixture.rows;
 					if (updateWrapSnapshot || updateHighlightSnapshot) {

@@ -28,7 +28,7 @@ import { type CodeHighlighter, safeWidth } from "./bounds.ts";
 import { renderWriteDiffResult } from "./diff-renderer.ts";
 import type { ToolRenderers } from "./host-contract.ts";
 import { type PendingPreimages, projectPending } from "./pending.ts";
-import { PresentationText as Text } from "./presentation-text.ts";
+import { FittedRows, PresentationText as Text } from "./presentation-text.ts";
 import { record } from "./presets.ts";
 import {
 	extractTextOutputInfo,
@@ -88,9 +88,11 @@ export function boundedComponent(component: Component, safetyRows: number): Comp
 			if (component instanceof Text) return rows;
 			// Normal upstream rows pass through byte-for-byte; hard output guard is safety-only.
 			if (rows.length <= 20_000)
-				return rows.map((line) =>
-					visibleWidth(line) > width ? truncateToWidth(line, width, "") : line,
-				);
+				return component instanceof FittedRows
+					? rows
+					: rows.map((line) =>
+							visibleWidth(line) > width ? truncateToWidth(line, width, "") : line,
+						);
 			return [...rows.slice(0, 20_000), truncateToWidth("… (preview output omitted)", width, "")];
 		},
 	};
@@ -204,9 +206,20 @@ export function createToolDisplayRenderers(
 		theme: Theme,
 		capped = false,
 	): Component => {
-		if ((name !== "edit" && name !== "write") || !ctx.argsComplete || !ctx.isPartial)
-			return text(summary);
-		if (capped)
+		if ((name !== "edit" && name !== "write") || !ctx.isPartial) return text(summary);
+		const argumentPreview = (notice?: string) =>
+			presentation.buildPendingArgumentCallComponent(
+				summary,
+				name,
+				args,
+				ctx,
+				config(),
+				theme,
+				notice,
+			);
+		if (capped) {
+			const preview = argumentPreview();
+			if (preview) return preview;
 			return presentation.buildPendingDiffCallComponent(
 				summary,
 				{
@@ -219,12 +232,21 @@ export function createToolDisplayRenderers(
 				config(),
 				theme,
 			);
+		}
+		if (!ctx.argsComplete) return argumentPreview() ?? text(summary);
 		const preimage = resources.pending?.get(ctx.toolCallId, name, args, ctx.cwd);
 		const projected = projectPending(
 			name,
 			args,
 			preimage ?? { notice: "Preview unavailable: no live preimage." },
 		);
+		// A refused or unavailable file comparison must not hide the requested text.
+		if (projected.notice) {
+			// A file that was read but does not fit the edit keeps its warning.
+			const compared = preimage && !preimage.notice;
+			const fallback = argumentPreview(compared ? projected.notice : undefined);
+			if (fallback) return fallback;
+		}
 		return presentation.buildPendingDiffCallComponent(
 			summary,
 			{
