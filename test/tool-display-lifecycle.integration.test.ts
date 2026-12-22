@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import {
+	createEditToolDefinition,
 	createReadToolDefinition,
 	createWriteToolDefinition,
 	type ExtensionContext,
@@ -56,6 +57,7 @@ function required<T>(value: T | undefined): T {
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as Theme;
 const nativeRead = createReadToolDefinition(workspace) as unknown as ToolRenderers;
 const nativeWrite = createWriteToolDefinition(workspace) as unknown as ToolRenderers;
+const nativeEdit = createEditToolDefinition(workspace) as unknown as ToolRenderers;
 const foreign: ToolRenderers = {
 	renderCall: () => new Text("foreign call", 0, 0),
 	renderResult: () => new Text("foreign result", 0, 0),
@@ -122,6 +124,7 @@ function runtime({ supported = true, skinOnly = false, order = "after" } = {}) {
 				sourceInfo: { source, path: source === "builtin" ? "builtin:read" : "/foreign" },
 			},
 			{ name: "write", sourceInfo: { source: "builtin", path: "builtin:write" } },
+			{ name: "edit", sourceInfo: { source: "builtin", path: "builtin:edit" } },
 		],
 		...(supported
 			? { registerToolRenderer: vi.fn((resolver: ToolRendererResolver) => chain.push(resolver)) }
@@ -153,7 +156,9 @@ function runtime({ supported = true, skinOnly = false, order = "after" } = {}) {
 					? downstream
 					: name === "write"
 						? nativeWrite
-						: tools.get(name);
+						: name === "edit"
+							? nativeEdit
+							: tools.get(name);
 		return walk(0);
 	};
 	return {
@@ -373,9 +378,53 @@ describe("tool-display lifecycle integration", () => {
 					.map((line) => line.trimEnd())
 					.join("\n"),
 			),
-		).toContain("no live preimage");
+		).toContain("proposed write (file not compared)");
+		expect(stripVTControlCharacters(history.render(80).join("\n"))).not.toContain("original");
 		await h.emit("session_shutdown", { reason: "quit" });
 	});
+	it.each(["write", "edit"] as const)(
+		"streams %s arguments without reading the file outside the workspace",
+		async (name) => {
+			save({ enabled: true, diffViewMode: "unified" });
+			const path = join(isolated.root, "sibling.txt");
+			writeFileSync(path, "outside preimage sentinel\n");
+			const h = runtime();
+			await h.emit("session_start");
+			initTheme("dark", false);
+			const id = `streamed-external-${name}`;
+			const view = new ToolExecutionComponent(
+				name,
+				id,
+				{ path },
+				{ showImages: false },
+				h.resolve(name),
+				{ requestRender() {} } as never,
+				workspace,
+			);
+			const paint = () => stripVTControlCharacters(view.render(104).join("\n"));
+			const argsFor = (text: string) =>
+				name === "write"
+					? { path, content: text }
+					: { path, edits: [{ oldText: "requested old snippet", newText: text }] };
+			try {
+				view.updateArgs(argsFor("first streamed chunk"));
+				expect(paint()).toContain("first streamed chunk");
+				const args = argsFor("first streamed chunk\nsecond streamed chunk");
+				view.updateArgs(args);
+				expect(paint()).toContain("second streamed chunk");
+				view.setArgsComplete();
+				await h.emit("tool_execution_start", { toolCallId: id, toolName: name, args });
+				view.markExecutionStarted();
+				const pending = paint();
+				expect(pending).toContain("second streamed chunk");
+				expect(pending).not.toContain("Preview unavailable: outside workspace.");
+				expect(pending).not.toContain("outside preimage sentinel");
+				expect(readFileSync(path, "utf8")).toBe("outside preimage sentinel\n");
+			} finally {
+				await h.emit("session_shutdown", { reason: "quit" });
+			}
+		},
+	);
 	it.each([{ path: "s" }, {}, { path: null }, { path: 42 }, { path: "" }])(
 		"F3 waits for completed same-row arguments instead of freezing streamed path %j",
 		async (partial) => {
@@ -494,7 +543,9 @@ describe("tool-display lifecycle integration", () => {
 			"session_start",
 		]) {
 			await h.emit(boundary);
-			expect(paint()).toContain("no live preimage");
+			const rebuilt = paint();
+			expect(rebuilt).toContain("proposed write (file not compared)");
+			expect(rebuilt).not.toContain("original");
 		}
 		required(h.deps.setToolDisplayComponent)({ enabled: false }, h.ctx);
 		await h.emit("tool_execution_start", { toolCallId: "live", toolName: "write", args });
