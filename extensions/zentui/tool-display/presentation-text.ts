@@ -1,4 +1,10 @@
-import { Text, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	Text,
+	truncateToWidth,
+	visibleWidth,
+	wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { boundedContentLines, boundedWrap, MAX_PREVIEW_LINE_CHARS, safeWidth } from "./bounds.ts";
 
 // Foreground-only SGR, i.e. the form the painter emits. `\x1b[0m`/attribute codes come
@@ -19,6 +25,24 @@ const FOREGROUND_ALL = /\x1b\[(?:3[0-7]|9[0-7]|39|38;5;\d{1,3}|38;2;\d{1,3};\d{1
 function isEscapeOnlyRow(row: string): boolean {
 	const rest = row.replace(FOREGROUND_ALL, "");
 	return rest.indexOf("\x1b") < 0 && rest.trim() === "";
+}
+/**
+ * Rows from a layout that already fits them to the width, kept until the width changes or the
+ * host invalidates. `boundedComponent` skips its per-row width check for these.
+ */
+export class FittedRows implements Component {
+	private readonly build: (width: number) => string[];
+	private layout?: { width: number; rows: string[] };
+	constructor(build: (width: number) => string[]) {
+		this.build = build;
+	}
+	invalidate(): void {
+		this.layout = undefined;
+	}
+	render(width: number): string[] {
+		if (this.layout?.width !== width) this.layout = { width, rows: this.build(width) };
+		return this.layout.rows.slice();
+	}
 }
 /** Native Text in the normal domain; bounds are checked before native wrapping allocates rows. */
 export class PresentationText extends Text {

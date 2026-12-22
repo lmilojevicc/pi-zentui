@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	createEditToolDefinition,
 	createWriteToolDefinition,
@@ -419,15 +422,184 @@ describe("tool-display/renderers", () => {
 				.render(80),
 		).toEqual([]);
 	});
-	it("marks incomplete pending previews honestly, never reads current files from history", () => {
+	it("shows only the arguments when a pending write has no live preimage", () => {
 		const renderer = createToolDisplayRenderers("write", () =>
 			normalizeToolDisplayConfig({ enabled: true }),
 		);
 		const args = { path: "missing", content: "new" };
 		const call = renderer.renderCall?.(args, theme, { ...context(args), isPartial: true });
-		expect(plain(call?.render(80) ?? [])).toContain("no live preimage");
+		const preview = plain(call?.render(80) ?? []);
+		expect(preview).toContain("proposed write (file not compared)");
+		expect(preview).toContain("new");
 		expect(plain(render(renderer, "written", false, false, args))).toContain("↳ written");
 	});
+	it("keeps streamed edit replacements visible when old text exceeds the preview budget", () => {
+		const renderer = createToolDisplayRenderers("edit", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = {
+			path: "../other-project/a.ts",
+			edits: [{ oldText: "old ".repeat(32_768), newText: "after\x1b]0;unsafe-title\x07 proposal" }],
+		};
+		const call = renderer.renderCall?.(args, theme, {
+			...context(args),
+			argsComplete: false,
+			isPartial: true,
+		});
+		const output = call?.render(80).join("\n") ?? "";
+		expect(plain(output.split("\n"))).toContain("after proposal");
+		expect(output).not.toContain("\x1b]0;");
+		expect(output).toContain("preview bounded");
+	});
+	it.each([
+		["one long line", "x".repeat(16_000)],
+		["many wrapped lines", `${"y".repeat(600)}\n`.repeat(24)],
+	])("limits a collapsed pending write to visual rows: %s", (_label, content) => {
+		for (const diffCollapsedLines of [4, 24]) {
+			const renderer = createToolDisplayRenderers("write", () =>
+				normalizeToolDisplayConfig({ enabled: true, diffCollapsedLines }),
+			);
+			const args = { path: "a.txt", content };
+			const rows =
+				renderer
+					.renderCall?.(args, theme, { ...context(args), argsComplete: false, isPartial: true })
+					.render(80) ?? [];
+			// Summary, spacer and heading above the body, expand hint below it.
+			expect(rows).toHaveLength(3 + diffCollapsedLines + 1);
+			expect(plain(rows)).toContain("Ctrl+O to expand");
+			// A full reset would clear the card background behind the rest of the row.
+			expect(rows.slice(3).join("")).not.toContain("\x1b[0m");
+		}
+	});
+	it("keeps the replacement visible when one old line would fill the collapsed rows", () => {
+		const renderer = createToolDisplayRenderers("edit", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = { path: "a.txt", edits: [{ oldText: "o".repeat(16_000), newText: "after" }] };
+		const rows =
+			renderer
+				.renderCall?.(args, theme, { ...context(args), argsComplete: false, isPartial: true })
+				.render(80) ?? [];
+		expect(rows).toHaveLength(3 + 12 + 1 + 1);
+		expect(plain(rows)).toContain("+ after");
+	});
+	it("does not let SGR in streamed content restyle the card", () => {
+		const renderer = createToolDisplayRenderers("write", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = { path: "a.txt", content: "\x1b[41mred\x1b[0m text" };
+		const call = renderer.renderCall?.(args, theme, {
+			...context(args),
+			argsComplete: false,
+			isPartial: true,
+		});
+		expect(call?.render(80).join("\n")).toContain("\x1b[36mred text\x1b[39m");
+	});
+	it("does not lay out unchanged expanded preview lines again on a later delta", () => {
+		const renderer = createToolDisplayRenderers("write", () =>
+			normalizeToolDisplayConfig({ enabled: true, expandedPreviewMaxLines: 50 }),
+		);
+		// Lines wider than the pane, so laying one out always segments its text.
+		const tail = " word".repeat(20);
+		const content = Array.from({ length: 60 }, (_, i) => `界 body ${i}${tail}\n`).join("");
+		const state = {};
+		const paint = (text: string) => {
+			const args = { path: "a.txt", content: text };
+			return plain(
+				renderer
+					.renderCall?.(args, theme, {
+						...context(args),
+						state,
+						expanded: true,
+						argsComplete: false,
+						isPartial: true,
+					})
+					.render(80) ?? [],
+			);
+		};
+		const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
+		const bodyLayouts = () => segment.mock.calls.filter(([text]) => text.includes("body")).length;
+		try {
+			expect(paint(content)).toContain("(60 lines");
+			expect(bodyLayouts()).toBeGreaterThan(0);
+			segment.mockClear();
+			const next = paint(`${content}界 body 60${tail}\n`);
+			expect(next).toContain("(61 lines");
+			expect(next).toContain("界 body 49 word");
+			expect(next).not.toContain("界 body 50");
+			expect(bodyLayouts()).toBe(0);
+		} finally {
+			segment.mockRestore();
+		}
+	});
+	it("fits wide graphemes to a pane narrower than one of them", () => {
+		const renderer = createToolDisplayRenderers("write", () =>
+			normalizeToolDisplayConfig({ enabled: true }),
+		);
+		const args = { path: "a.txt", content: "界界\n👨‍👩‍👧 x\n" };
+		const call = renderer.renderCall?.(args, theme, {
+			...context(args),
+			expanded: true,
+			argsComplete: false,
+			isPartial: true,
+		});
+		for (const width of [1, 2, 3, 7])
+			for (const row of call?.render(width) ?? [])
+				expect(visibleWidth(row)).toBeLessThanOrEqual(width);
+	});
+	it.each([false, true])(
+		"keeps the streamed preview when a write passes the metadata limits (expanded=%s)",
+		(expanded) => {
+			const renderer = createToolDisplayRenderers("write", () =>
+				normalizeToolDisplayConfig({ enabled: true }),
+			);
+			for (const [content, first] of [
+				["line\n".repeat(4000), "line"],
+				["line\n".repeat(4001), "line"],
+				["z".repeat(17_000), "zzzz"],
+			])
+				for (const argsComplete of [false, true]) {
+					const args = { path: "a.txt", content };
+					const call = renderer.renderCall?.(args, theme, {
+						...context(args),
+						argsComplete,
+						expanded,
+						isPartial: true,
+					});
+					const output = plain(call?.render(80) ?? []);
+					expect(output).toContain(`proposed write (file not compared)\n${first}`);
+					expect(output).not.toContain("Preview omitted");
+				}
+		},
+	);
+	it.each(["foo", "nope"])(
+		"keeps the mismatch warning when a live preimage does not fit the edit: %s",
+		(oldText) => {
+			const cwd = mkdtempSync(join(tmpdir(), "zentui-pending-"));
+			try {
+				writeFileSync(join(cwd, "a.txt"), "foo\nfoo\nbar");
+				const args = { path: "a.txt", edits: [{ oldText, newText: "replacement" }] };
+				const pending = new PendingPreimages();
+				pending.observe("live", "edit", args, cwd);
+				const renderer = createToolDisplayRenderers(
+					"edit",
+					() => normalizeToolDisplayConfig({ enabled: true }),
+					{ pending },
+				);
+				const call = renderer.renderCall?.(args, theme, {
+					...context(args),
+					cwd,
+					isPartial: true,
+				});
+				const output = plain(call?.render(80) ?? []);
+				expect(output).toContain("Preview unavailable: replacement is not unique.");
+				expect(output).toContain("+ replacement");
+				expect(output).not.toContain("file not compared");
+			} finally {
+				rmSync(cwd, { recursive: true, force: true });
+			}
+		},
+	);
 	it.each([false, true])(
 		"renders call content as additions without a preimage (expanded=%s)",
 		(expanded) => {
@@ -620,7 +792,7 @@ describe("tool-display/renderers", () => {
 				expect(highlight).not.toHaveBeenCalled();
 				expect(plain(partial)).toContain("preview capped");
 				expect(plain(partial)).toContain("≥");
-				expect(plain(partial)).toContain("Preview omitted");
+				expect(plain(partial)).toContain("proposed write (file not compared)");
 				expect(plain(final)).toContain("bounded input limit");
 				for (const display of [...partial, ...final]) {
 					expect(visibleWidth(display)).toBeLessThanOrEqual(110);
