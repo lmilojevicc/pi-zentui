@@ -18,8 +18,16 @@ import {
 	hasExtensionLoaderDiagnostic,
 } from "./thinking-experimental-loader-diagnostics.mjs";
 
-const versions = process.env.ZENTUI_PI_VERSIONS?.split(",") ?? ["1.0.0", "1.0.3"];
 const root = join(import.meta.dirname, "..");
+/** The minimum supported Pi and the newest one, as carried by the lockfile. */
+function supportedVersions() {
+	const name = "@earendil-works/pi-coding-agent";
+	const read = (file) => JSON.parse(readFileSync(join(root, file), "utf8"));
+	const minimum = read("package.json").peerDependencies[name].replace(">=", "");
+	const locked = read("package-lock.json").packages[`node_modules/${name}`].version;
+	return [...new Set([minimum, locked])];
+}
+const versions = process.env.ZENTUI_PI_VERSIONS?.split(",") ?? supportedVersions();
 const workspace = mkdtempSync(join(tmpdir(), "zentui-thinking-tui-"));
 const npmCli = process.env.npm_execpath;
 if (!npmCli) throw new Error("npm_execpath is required; run this harness through npm");
