@@ -107,7 +107,7 @@ The released flat `footerFormat` and `footerSegments` keys remain accepted only 
 | `$cache_read`       |              | cache-read total (`R1.2k`); empty at zero or when unavailable                               |
 | `$cache_write`      |              | cache-write total (`W300`); empty at zero or when unavailable                               |
 | `$cost`             |              | session cost                                                                                |
-| `$subscription`     |              | `(sub)` in subscription mode; otherwise empty                                               |
+| `$subscription`     |              | `(sub)` for subscription sign-ins, `(payg)` for Radius pay-as-you-go; otherwise empty       |
 | `$auto_compaction`  |              | `(auto)` when automatic compaction is enabled                                               |
 | `$sep`              | `$separator` | themed `                                                                                    | `using`colors.separator`                           |
 | `$join_sep`         | —            | join populated sibling fields with the styled surface separator                             |
@@ -304,7 +304,7 @@ load or upgrade to a version supporting the marker before using it.
 
 - Literal text, pipes, and spaces render verbatim; the template owns spacing.
 - `$session_name` is independent of `components.footer.styles.starship.segments.sessionName` in custom formats.
-- Built-in wide layout appends cache totals to Tokens, `(sub)` to Cost, and `(auto)` to Context when available.
+- Built-in wide layout appends cache totals to Tokens, `(sub)` or `(payg)` to Cost, and `(auto)` to Context when available.
 - Custom formats keep `$tokens`, `$cost`, and `$context` backward-compatible. Add `$cache_read`, `$cache_write`, `$subscription`, and `$auto_compaction` explicitly for atomic telemetry.
 - `DEFAULT_COMPACT_FOOTER_FORMAT` omits model/provider, thinking level, and atomic telemetry. Add variables to `components.footer.styles.starship.compactFormat` to opt in at narrow widths. The flat `compactFooterFormat` key remains migration-only input.
 - Auto-compaction settings refresh at the next normal Footer synchronization. Unsupported Pi capabilities or read errors omit optional markers.

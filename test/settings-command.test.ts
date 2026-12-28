@@ -26,6 +26,7 @@ import { componentPresets, getComponentPreset, type PresetId } from "../extensio
 import { SessionLifecycle } from "../extensions/zentui/session-lifecycle";
 import { registerZentuiSettingsCommand } from "../extensions/zentui/settings-command";
 import { normalizeToolDisplayConfig } from "../extensions/zentui/tool-display/presets";
+import { TOOL_KINDS } from "../extensions/zentui/tool-display/types";
 
 type Component = { render(width: number): string[]; handleInput(data: string): void };
 type Command = {
@@ -42,32 +43,23 @@ const sectionNames = [
 	"Footer",
 	"Extension statuses",
 ] as const;
+/** Under the default Opencode preset; other setups leave out or add rows. */
 const toolDisplayRowLabels = [
 	"Enabled",
 	"Preset",
-	"Override Bash renderer",
-	"Read output",
-	"Search output",
-	"MCP output",
-	"Bash output",
+	"Commands look",
+	"Edits look",
+	"Reads look",
+	"MCP look",
+	"Codemode look",
+	"Other tools look",
 	"Bash syntax",
-	"Preview lines",
+	"Status icons",
+	"Running icon",
 	"Bash command preview",
 	"Bash collapsed lines",
-	"Expanded preview limit",
 	"Diff layout",
-	"Diff indicators",
-	"Split minimum width",
 	"Diff collapsed lines",
-	"Diff word wrap",
-	"Truncation hints",
-	"read renderer",
-	"write renderer",
-	"edit renderer",
-	"bash renderer",
-	"grep renderer",
-	"find renderer",
-	"ls renderer",
 ] as const;
 const footerPageNames = ["Segments", "Git"] as const;
 type SectionName = (typeof sectionNames)[number] | (typeof footerPageNames)[number];
@@ -226,22 +218,17 @@ function createHarness(
 		},
 		getToolDisplayStatus: () => ({
 			available: true,
-			active:
-				config.components.toolDisplay.enabled && config.components.toolDisplay.style !== "native",
-			bashRequiresOverride: true,
+			active: config.components.toolDisplay.enabled,
 		}),
 		setToolDisplayComponent(patch: ToolDisplayComponentPatch) {
 			calls.toolDisplay.push(patch);
 			config.components.toolDisplay = normalizeToolDisplayConfig({
 				...config.components.toolDisplay,
 				...patch,
+				looks: { ...config.components.toolDisplay.looks, ...patch.looks },
 				registerToolOverrides: {
 					...config.components.toolDisplay.registerToolOverrides,
 					...patch.registerToolOverrides,
-				},
-				builtinRendererOverrides: {
-					...config.components.toolDisplay.builtinRendererOverrides,
-					...patch.builtinRendererOverrides,
 				},
 			});
 			return { applied: true };
@@ -592,7 +579,7 @@ describe("component-oriented /zentui settings", () => {
 			"Color overrides",
 		]);
 		component.handleInput("\t");
-		expectFocusOrder(component, ["Enabled", "Mode"]);
+		expectFocusOrder(component, ["Enabled", "Mode", "Icon"]);
 		component.handleInput("\t");
 		expectFocusOrder(component, [
 			"Enabled",
@@ -1147,15 +1134,15 @@ describe("component-oriented /zentui settings", () => {
 		]);
 	});
 
-	it("shows Thinking (Experimental) with only Enabled and Mode focus rows", async () => {
+	it("shows Thinking with its own focus rows", async () => {
 		const harness = createHarness();
 		await harness.command().handler("", harness.ctx);
 		const component = harness.component();
 		goToSection(component, "Thinking");
-		expect(component.render(120).join("\n")).toContain("Thinking (Experimental)");
-		expectFocusOrder(component, ["Enabled", "Mode"]);
+		expect(component.render(120).join("\n")).toContain("Thinking");
+		expectFocusOrder(component, ["Enabled", "Mode", "Icon"]);
 		expect(component.render(120).join("\n")).toContain(
-			"Live switching supports Streaming → Rail/Tree and Rail ↔ Tree. Entering Streaming,",
+			"Turning it on needs a restart; styles and icons change live.",
 		);
 	});
 
@@ -1168,10 +1155,10 @@ describe("component-oriented /zentui settings", () => {
 				state: {
 					available: true,
 					rendererAvailable: true,
-					streamingAvailable: false,
+					toggleAvailable: false,
 					active: true,
-					activeMode: "tree",
-					startup: { enabled: true, mode: "tree" },
+					activeMode: "steps",
+					startup: { enabled: true, mode: "steps", icon: "none" },
 					displaced: false,
 					restartRequired: true,
 					reason: "Streaming listener unavailable; restart required",
@@ -1183,7 +1170,7 @@ describe("component-oriented /zentui settings", () => {
 		goToSection(component, "Thinking");
 		const output = component.render(160).join("\n");
 		expect(output).toContain(
-			"Saved: Streaming · Active: Tree · Streaming unavailable · restart required · Streaming listener unavailable",
+			"Saved: Streaming · Active: Steps · Toggle key unavailable · restart required · Streaming listener unavailable",
 		);
 		expect(output.match(/restart required/gi)).toHaveLength(2);
 		// One status appears in the preview and one in the focused setting description;
@@ -1199,7 +1186,7 @@ describe("component-oriented /zentui settings", () => {
 		goToSection(component, "Thinking");
 		const output = component.render(120).join("\n");
 		expect(output).toContain("Saved: Disabled · Active: Native · Renderer unavailable");
-		expectFocusOrder(component, ["Enabled", "Mode"]);
+		expectFocusOrder(component, ["Enabled", "Mode", "Icon"]);
 	});
 
 	it("routes Thinking-step enablement and mode independently", async () => {
@@ -1207,40 +1194,48 @@ describe("component-oriented /zentui settings", () => {
 		await harness.command().handler("", harness.ctx);
 		const component = harness.component();
 		goToSection(component, "Thinking");
-		expectFocusOrder(component, ["Enabled", "Mode"]);
+		expectFocusOrder(component, ["Enabled", "Mode", "Icon"]);
 		selectLabel(component, "Enabled");
 		component.handleInput(" ");
 		selectLabel(component, "Mode");
 		component.handleInput(" ");
-		expect(harness.calls.thinkingSteps).toEqual([{ enabled: true }, { mode: "rail" }]);
+		selectLabel(component, "Icon");
+		component.handleInput(" ");
+		expect(focusedRow(component)).toContain("✻");
+		expect(harness.calls.thinkingSteps).toEqual([
+			{ enabled: true },
+			{ mode: "rail" },
+			{ icon: "star" },
+		]);
 		expect(harness.config.components.thinkingSteps).toEqual({
 			enabled: true,
 			mode: "rail",
+			icon: "star",
 		});
-		expect(harness.notifications).toContain("Thinking (Experimental): Rail");
+		expect(harness.notifications).toContain("Thinking: Rail");
 	});
 
-	it("cycles the real mode setting through Streaming to Tree", async () => {
+	it("cycles the real mode setting from Streaming around to Calm tail", async () => {
 		const config = cloneConfig();
-		config.components.thinkingSteps = { enabled: true, mode: "streaming" };
+		config.components.thinkingSteps = { enabled: true, mode: "streaming", icon: "none" };
 		const harness = createHarness(config);
 		await harness.command().handler("", harness.ctx);
 		const component = harness.component();
 		goToSection(component, "Thinking");
 		selectLabel(component, "Mode");
 		component.handleInput(" ");
-		expect(harness.calls.thinkingSteps).toEqual([{ mode: "tree" }]);
-		expect(harness.config.components.thinkingSteps.mode).toBe("tree");
+		expect(harness.calls.thinkingSteps).toEqual([{ mode: "tail" }]);
+		expect(harness.config.components.thinkingSteps.mode).toBe("tail");
 	});
 
 	it("rebuilds Thinking settings in focus with honest live-success status and preview", async () => {
 		const config = cloneConfig();
-		config.components.thinkingSteps = { enabled: true, mode: "streaming" };
+		config.components.thinkingSteps = { enabled: true, mode: "streaming", icon: "none" };
 		const state = {
 			available: true,
 			active: true,
 			activeMode: "streaming" as ThinkingStepsMode,
-			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode },
+			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode, icon: "none" },
 			displaced: false,
 			restartRequired: false,
 		};
@@ -1259,23 +1254,23 @@ describe("component-oriented /zentui settings", () => {
 		component.handleInput(" ");
 		const output = component.render(160).join("\n");
 		expect(focusedRow(component)).toContain("> Mode");
-		expect(output).toContain("Saved: Tree · Active: Tree");
+		expect(output).toContain("Saved: Calm tail · Active: Calm tail");
 		expect(harness.notificationEvents.at(-1)).toEqual({
-			message: "Thinking (Experimental): Tree",
+			message: "Thinking: Calm tail",
 			severity: "info",
 		});
 	});
 
 	it("rebuilds Thinking settings in focus with saved/active failure status and preview", async () => {
 		const config = cloneConfig();
-		config.components.thinkingSteps = { enabled: true, mode: "rail" };
+		config.components.thinkingSteps = { enabled: true, mode: "rail", icon: "none" };
 		const state = {
 			available: true,
 			rendererAvailable: true,
-			streamingAvailable: true,
+			toggleAvailable: true,
 			active: true,
 			activeMode: "rail" as ThinkingStepsMode,
-			startup: { enabled: true, mode: "tree" as ThinkingStepsMode },
+			startup: { enabled: true, mode: "steps" as ThinkingStepsMode, icon: "none" },
 			displaced: false,
 			restartRequired: false,
 			reason: undefined as string | undefined,
@@ -1302,33 +1297,33 @@ describe("component-oriented /zentui settings", () => {
 		expect(output).toContain(expectedStatus);
 		expect(output).toContain("Thinking 7.1s");
 		expect(harness.notificationEvents.at(-1)).toEqual({
-			message: `Thinking (Experimental): Streaming (${expectedStatus})`,
+			message: `Thinking: Streaming (${expectedStatus})`,
 			severity: "warning",
 		});
 	});
 
 	it("includes a cleanup warning in a successful Thinking notification", async () => {
 		const config = cloneConfig();
-		config.components.thinkingSteps = { enabled: true, mode: "streaming" };
+		config.components.thinkingSteps = { enabled: true, mode: "streaming", icon: "none" };
 		const state = {
 			available: true,
 			rendererAvailable: true,
-			streamingAvailable: true,
+			toggleAvailable: true,
 			active: true,
 			activeMode: "streaming" as ThinkingStepsMode,
-			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode },
+			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode, icon: "none" },
 			displaced: false,
 			restartRequired: false,
 			reason: undefined as string | undefined,
 		};
 		const warning =
-			"Saved: Tree · Active: Tree · Streaming unavailable · Pi's terminal input listener cleanup is unavailable";
+			"Saved: Calm tail · Active: Calm tail · Toggle key unavailable · Pi's terminal input listener cleanup is unavailable";
 		const harness = createHarness(config, {
 			thinkingStepsCapability: { state },
 			setThinkingStepsComponent(patch: Partial<ThinkingStepsComponentConfig>) {
 				Object.assign(config.components.thinkingSteps, patch);
-				state.activeMode = "tree";
-				state.streamingAvailable = false;
+				state.activeMode = "tail";
+				state.toggleAvailable = false;
 				state.reason = "Pi's terminal input listener cleanup is unavailable";
 				return { applied: true, reason: warning };
 			},
@@ -1340,34 +1335,34 @@ describe("component-oriented /zentui settings", () => {
 		component.handleInput(" ");
 		expect(component.render(180).join("\n")).toContain(warning);
 		expect(harness.notificationEvents.at(-1)).toEqual({
-			message: `Thinking (Experimental): Tree (${warning})`,
+			message: `Thinking: Calm tail (${warning})`,
 			severity: "warning",
 		});
 	});
 
 	it("shows a warning when disabling Streaming restores native output with degraded cleanup", async () => {
 		const config = cloneConfig();
-		config.components.thinkingSteps = { enabled: true, mode: "streaming" };
+		config.components.thinkingSteps = { enabled: true, mode: "streaming", icon: "none" };
 		const state = {
 			available: true,
 			rendererAvailable: true,
-			streamingAvailable: true,
+			toggleAvailable: true,
 			active: true,
 			activeMode: "streaming" as ThinkingStepsMode | undefined,
-			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode },
+			startup: { enabled: true, mode: "streaming" as ThinkingStepsMode, icon: "none" },
 			displaced: false,
 			restartRequired: false,
 			reason: undefined as string | undefined,
 		};
 		const warning =
-			"Saved: Disabled · Active: Native · Streaming unavailable · Pi's terminal input listener cleanup is unavailable";
+			"Saved: Disabled · Active: Native · Toggle key unavailable · Pi's terminal input listener cleanup is unavailable";
 		const harness = createHarness(config, {
 			thinkingStepsCapability: { state },
 			setThinkingStepsComponent(patch: Partial<ThinkingStepsComponentConfig>) {
 				Object.assign(config.components.thinkingSteps, patch);
 				state.active = false;
 				state.activeMode = undefined;
-				state.streamingAvailable = false;
+				state.toggleAvailable = false;
 				state.reason = "Pi's terminal input listener cleanup is unavailable";
 				return { applied: true, reason: warning };
 			},
@@ -1379,7 +1374,7 @@ describe("component-oriented /zentui settings", () => {
 		component.handleInput(" ");
 		expect(component.render(180).join("\n")).toContain(warning);
 		expect(harness.notificationEvents.at(-1)).toEqual({
-			message: `Thinking (Experimental): disabled (${warning})`,
+			message: `Thinking: disabled (${warning})`,
 			severity: "warning",
 		});
 	});
@@ -1777,7 +1772,7 @@ describe("component-oriented /zentui settings", () => {
 		]);
 		expect(vi.getTimerCount()).toBe(0);
 		component.handleInput("\t");
-		expectStackedPreview(component.render(100), "Verify compatibility");
+		expectStackedPreview(component.render(100), "Checking who else reads sessions");
 		component.handleInput("\t");
 		const workingRows = component.render(100);
 		expectStackedPreview(workingRows, "Sautéing…");
@@ -3190,10 +3185,8 @@ describe("native Tool display settings", () => {
 		await h.command().handler("tool-display", h.ctx);
 		expect(h.component().render(40)[1]).toContain("Tool display");
 		expectFocusOrder(h.component(), toolDisplayRowLabels);
-		expect(row(h.component(), "Preset")).toContain("Opencode");
-		expect(h.component().render(160).join("\n")).toContain(
-			"Saved for Tool display disabled/native",
-		);
+		expect(row(h.component(), "Preset")).toContain("Blocks");
+		expect(h.component().render(160).join("\n")).toContain("Saved for Tool display disabled");
 		expect(h.config).toEqual(before);
 		expect(h.calls.toolDisplay).toEqual([]);
 		expect(vi.getTimerCount()).toBe(0);
@@ -3211,28 +3204,52 @@ describe("native Tool display settings", () => {
 					.every((line) => visibleWidth(line) <= width),
 			).toBe(true);
 	});
-	it("keeps dormant edits owner-local and shows Custom until preset reapplied", async () => {
+	it("changes the look of one kind of tool, and starts over with a preset", async () => {
+		const h = createHarness();
+		await h.command().handler("tool-display", h.ctx);
+		const panel = h.component();
+		selectLabel(panel, "Preset");
+		for (const name of ["Tidy", "Cards"]) {
+			panel.handleInput(" ");
+			expect(row(panel, "Preset")).toContain(name);
+		}
+		expect(row(panel, "Commands look")).toContain("Preset (Slim card)");
+		expect(row(panel, "Reads look")).toContain("Preset (Slim card)");
+		selectLabel(panel, "Codemode look");
+		panel.handleInput(" ");
+		expect(h.calls.toolDisplay.at(-1)).toEqual({ looks: { codemode: "card" } });
+		panel.handleInput(" ");
+		panel.handleInput(" ");
+		expect(h.calls.toolDisplay.at(-1)).toEqual({ looks: { codemode: "pi" } });
+		expect(row(panel, "Codemode look")).toMatch(/Leave to Pi$/);
+		expect(row(panel, "Preset")).toContain("Custom");
+		// Past the last look, the kind follows the preset again.
+		selectLabel(panel, "Codemode look");
+		panel.handleInput(" ");
+		expect(h.config.components.toolDisplay.looks).toEqual({});
+		expect(row(panel, "Preset")).toContain("Cards");
+		selectLabel(panel, "Reads look");
+		panel.handleInput(" ");
+		expect(h.config.components.toolDisplay.looks).toEqual({ reads: "card" });
+		// Custom goes to the first preset.
+		selectLabel(panel, "Preset");
+		panel.handleInput(" ");
+		expect(h.config.components.toolDisplay.looks).toEqual({});
+	});
+	it("keeps changes to itself while disabled, and other settings when the preset changes", async () => {
 		const h = createHarness();
 		const before = structuredClone(h.config.components);
 		await h.command().handler("tool-display", h.ctx);
 		const panel = h.component();
-		selectLabel(panel, "Read output");
+		selectLabel(panel, "Bash collapsed lines");
 		panel.handleInput(" ");
-		expect(h.calls.toolDisplay).toEqual([{ readOutputMode: "summary" }]);
-		expect(row(panel, "Preset")).toContain("Custom");
+		expect(row(panel, "Preset")).toContain("Blocks");
+		selectLabel(panel, "Preset");
 		panel.handleInput(" ");
-		expect(row(panel, "Preset")).toContain("Native");
-		panel.handleInput(" ");
-		expect(row(panel, "Preset")).toContain("Opencode");
-		panel.handleInput(" ");
-		expect(row(panel, "Preset")).toContain("Balanced");
 		expect(h.config.components.toolDisplay).toMatchObject({
 			enabled: false,
-			readOutputMode: "summary",
-			searchOutputMode: "count",
-			mcpOutputMode: "summary",
-			bashOutputMode: "summary",
-			previewLines: 8,
+			style: "tidy",
+			bashCollapsedLines: 15,
 		});
 		const { toolDisplay: _tool, ...others } = h.config.components;
 		const { toolDisplay: _old, ...oldOthers } = before;
@@ -3259,6 +3276,7 @@ describe("native Tool display settings", () => {
 	it("displays every custom numeric value exactly instead of rounding to a menu preset", async () => {
 		const config = cloneConfig();
 		Object.assign(config.components.toolDisplay, {
+			style: "cards",
 			previewLines: 7,
 			bashCommandPreviewLines: 4,
 			bashCollapsedLines: 13,
@@ -3289,47 +3307,141 @@ describe("native Tool display settings", () => {
 			{ diffCollapsedLines: 4 },
 		]);
 	});
-	it("routes per-tool modes, diff controls and builtin toggles independently", async () => {
+	it("changes one setting at a time", async () => {
 		const h = createHarness();
 		await h.command().handler("tool-display", h.ctx);
-		for (const label of [
-			"Read output",
-			"Search output",
-			"MCP output",
-			"Bash output",
-			"Bash syntax",
-			"Diff layout",
-			"Diff indicators",
-			"Diff word wrap",
-			"Truncation hints",
-			"read renderer",
-			"bash renderer",
-		]) {
+		for (const label of ["Bash syntax", "Diff layout"]) {
 			selectLabel(h.component(), label);
 			h.component().handleInput(" ");
 		}
-		expect(h.calls.toolDisplay).toEqual([
-			{ readOutputMode: "summary" },
-			{ searchOutputMode: "count" },
-			{ mcpOutputMode: "summary" },
-			{ bashOutputMode: "summary" },
-			{ bashSyntax: "pi" },
-			{ diffViewMode: "split" },
-			{ diffIndicatorMode: "classic" },
-			{ diffWordWrap: false },
-			{ showTruncationHints: true },
-			{ registerToolOverrides: { read: false } },
-			{ registerToolOverrides: { bash: false } },
+		expect(h.calls.toolDisplay).toEqual([{ bashSyntax: "pi" }, { diffViewMode: "split" }]);
+	});
+	it("lists only the rows that do something for the chosen preset", async () => {
+		const rows = async (style: string, more: Record<string, unknown> = {}) => {
+			const config = cloneConfig();
+			config.components.toolDisplay = normalizeToolDisplayConfig({ style, ...more });
+			const h = createHarness(config);
+			await h.command().handler("tool-display", h.ctx);
+			const labels: string[] = [];
+			for (let i = 0; i < 40; i++) {
+				const label = focusedRow(h.component())
+					.replace(/^.*?> /, "")
+					.split(/ {2,}/)[0];
+				if (labels[0] === label) break;
+				labels.push(label);
+				h.component().handleInput("\x1b[B");
+			}
+			return labels;
+		};
+		const looks = toolDisplayRowLabels.slice(0, 8);
+		const icons = ["Status icons", "Running icon"];
+		const diff = ["Diff layout", "Diff collapsed lines"];
+		expect(await rows("cards")).toEqual([
+			...looks,
+			"Bash syntax",
+			...icons,
+			"Preview lines",
+			"Bash command preview",
+			"Bash collapsed lines",
+			...diff,
 		]);
-		expect(h.config.components.toolDisplay.builtinRendererOverrides).toEqual({});
-		expect(h.config.components.toolDisplay.registerToolOverrides.write).toBe(true);
+		expect(await rows("blocks")).toEqual([
+			...looks,
+			"Bash syntax",
+			...icons,
+			"Bash command preview",
+			"Bash collapsed lines",
+			...diff,
+		]);
+		expect(await rows("tidy")).toEqual([
+			...looks,
+			"Bash syntax",
+			...icons,
+			"Bash command preview",
+			...diff,
+		]);
+		// A kind with another look brings the rows of that look along.
+		expect(await rows("tidy", { looks: { mcp: "card" } })).toContain("Preview lines");
+		const none = Object.fromEntries(TOOL_KINDS.map((kind) => [kind, "pi"]));
+		expect(await rows("cards", { looks: none })).not.toContain("Status icons");
+	});
+	it("lists a setting kept in the file once it differs, until it is back to its default", async () => {
+		const config = cloneConfig();
+		config.components.toolDisplay = normalizeToolDisplayConfig({
+			style: "cards",
+			diffIndicatorMode: "classic",
+			diffWordWrap: false,
+			registerToolOverrides: { read: false },
+		});
+		const h = createHarness(config);
+		await h.command().handler("tool-display", h.ctx);
+		for (const label of ["Diff word wrap", "read renderer"]) {
+			selectLabel(h.component(), label);
+			h.component().handleInput(" ");
+			// Still there, so it can be changed back.
+			expect(focusedRow(h.component())).toContain(label);
+		}
+		selectLabel(h.component(), "Diff indicators");
+		h.component().handleInput(" ");
+		h.component().handleInput(" ");
+		expect(h.calls.toolDisplay).toEqual([
+			{ diffWordWrap: true },
+			{ registerToolOverrides: { read: true } },
+			{ diffIndicatorMode: "none" },
+			{ diffIndicatorMode: "bars" },
+		]);
+		expect(() => selectLabel(h.component(), "read renderer")).toThrow();
+		expect(() => selectLabel(h.component(), "write renderer")).toThrow();
+	});
+	it("turns the moving icon for running calls on and off, and keeps the icon set", async () => {
+		const config = cloneConfig();
+		config.components.toolDisplay.style = "cards";
+		const h = createHarness(config);
+		await h.command().handler("tool-display", h.ctx);
+		expect(row(h.component(), "Running icon")).toContain("From the icon set");
+		selectLabel(h.component(), "Running icon");
+		h.component().handleInput(" ");
+		expect(row(h.component(), "Running icon")).toContain("Braille animation");
+		h.component().handleInput(" ");
+		expect(h.calls.toolDisplay).toEqual([{ runningIcon: "braille" }, { runningIcon: "icon" }]);
+		expect(h.config.components.toolDisplay.statusIcons).toBe("material");
+	});
+	it("switches between icon sets for finished, failed and running calls", async () => {
+		const config = cloneConfig();
+		config.components.toolDisplay.style = "cards";
+		const h = createHarness(config);
+		await h.command().handler("tool-display", h.ctx);
+		const seen = [row(h.component(), "Status icons")];
+		selectLabel(h.component(), "Status icons");
+		for (let i = 0; i < 6; i++) {
+			h.component().handleInput(" ");
+			seen.push(row(h.component(), "Status icons"));
+		}
+		const names = [
+			"Material bold",
+			"OMP",
+			"CodeCompanion",
+			"gh-dash",
+			"Kimi Code",
+			"Qwen Code",
+			"Material bold",
+		];
+		for (const [i, name] of names.entries()) expect(seen[i]).toContain(name);
+		expect(h.calls.toolDisplay.map((patch) => Object.values(patch)[0])).toEqual([
+			"omp",
+			"codecompanion",
+			"gh-dash",
+			"kimi",
+			"qwen",
+			"material",
+		]);
 	});
 	it("offers a color-only, theme-following Bash syntax choice", async () => {
 		const h = createHarness();
 		await h.command().handler("tool-display", h.ctx);
 		expect(row(h.component(), "Bash syntax")).toContain("Semantic");
 		selectLabel(h.component(), "Bash syntax");
-		expect(h.component().render(200).join("\n")).toContain("color-only");
+		expect(h.component().render(200).join("\n")).toContain("theme colors");
 		h.component().handleInput(" ");
 		expect(h.config.components.toolDisplay.bashSyntax).toBe("pi");
 		expect(row(h.component(), "Bash syntax")).toContain("Host");
@@ -3340,7 +3452,6 @@ describe("native Tool display settings", () => {
 			getToolDisplayStatus: () => ({
 				available: false,
 				active: false,
-				bashRequiresOverride: true,
 				reason: "Public renderer unavailable",
 			}),
 			setToolDisplayComponent(patch: ToolDisplayComponentPatch) {
@@ -3365,10 +3476,10 @@ describe("native Tool display settings", () => {
 			},
 		});
 		await h.command().handler("tool-display", h.ctx);
-		selectLabel(h.component(), "Preview lines");
+		selectLabel(h.component(), "Bash collapsed lines");
 		h.component().handleInput(" ");
-		expect(focusedRow(h.component())).toContain("> Preview lines");
-		expect(focusedRow(h.component())).toMatch(/8$/);
+		expect(focusedRow(h.component())).toContain("> Bash collapsed lines");
+		expect(focusedRow(h.component())).toMatch(/10$/);
 		expect(h.notifications.at(-1)).toBe(
 			"Could not update Zentui settings: corrupt Tool display config",
 		);
@@ -3390,61 +3501,5 @@ describe("native Tool display settings", () => {
 		expect(h.notifications.at(-1)).toContain("host-owned");
 		expect(h.calls.toolDisplay).toEqual([]);
 		expect(h.command().getArgumentCompletions("tool")).toBeNull();
-	});
-});
-
-describe("explicit Bash renderer consent", () => {
-	it("defaults off, saves opt-in dormant, and resets off without touching eligibility or another owner", async () => {
-		const h = createHarness();
-		const before = structuredClone(h.config.components);
-		await h.command().handler("tool-display", h.ctx);
-		expect(row(h.component(), "Override Bash renderer")).toMatch(/disabled$/);
-		const description = h.component().render(160).join("\n");
-		expect(description).toContain("replaces existing rendering for native Bash, not execution");
-		h.component().handleInput(" ");
-		expect(row(h.component(), "Override Bash renderer")).toMatch(/enabled$/);
-		expect(h.config.components.toolDisplay.builtinRendererOverrides).toEqual({ bash: true });
-		expect(h.config.components.toolDisplay.enabled).toBe(false);
-		expect(h.config.components.toolDisplay.registerToolOverrides).toEqual(
-			before.toolDisplay.registerToolOverrides,
-		);
-		h.component().handleInput(" ");
-		expect(row(h.component(), "Override Bash renderer")).toMatch(/disabled$/);
-		expect(h.config.components.toolDisplay.builtinRendererOverrides).toEqual({});
-		expect(h.calls.toolDisplay).toEqual([
-			{ builtinRendererOverrides: { bash: true } },
-			{ builtinRendererOverrides: { bash: null } },
-		]);
-		const { toolDisplay: _tool, ...others } = h.config.components;
-		const { toolDisplay: _old, ...oldOthers } = before;
-		expect(others).toEqual(oldOthers);
-		expect(h.calls.renders.shared).toBe(0);
-	});
-	it("does not implicitly grant consent through enablement, presets, or Bash eligibility", async () => {
-		const h = createHarness();
-		await h.command().handler("tool-display", h.ctx);
-		for (const label of ["Enabled", "Preset", "Bash output", "bash renderer", "bash renderer"]) {
-			selectLabel(h.component(), label);
-			h.component().handleInput(" ");
-			expect(h.config.components.toolDisplay.builtinRendererOverrides).toEqual({});
-		}
-		expect(h.calls.toolDisplay.every((patch) => patch.builtinRendererOverrides === undefined)).toBe(
-			true,
-		);
-	});
-	it("retains consent through preset changes, but leaves Native neutral", async () => {
-		const h = createHarness();
-		await h.command().handler("tool-display", h.ctx);
-		selectLabel(h.component(), "Override Bash renderer");
-		h.component().handleInput(" ");
-		selectLabel(h.component(), "Preset");
-		for (let i = 0; i < 3; i++) h.component().handleInput(" ");
-		expect(h.config.components.toolDisplay.style).toBe("native");
-		expect(h.config.components.toolDisplay.enabled).toBe(false);
-		expect(h.config.components.toolDisplay.builtinRendererOverrides).toEqual({ bash: true });
-		expect(row(h.component(), "Override Bash renderer")).toContain("enabled");
-		expect(h.component().render(160).join("\n")).toContain(
-			"Saved for Tool display disabled/native",
-		);
 	});
 });

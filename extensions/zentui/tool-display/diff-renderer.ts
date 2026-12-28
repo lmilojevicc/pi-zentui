@@ -33,6 +33,7 @@ import {
 	expandSgrReset,
 	filterSgrSequences,
 	readSgrColorSequence,
+	sanitizeAnsiForThemedOutput,
 	toSgrParams,
 } from "./ansi-utils.ts";
 import { boundedWrap, type CodeHighlighter } from "./bounds.ts";
@@ -47,16 +48,13 @@ import {
 	clampRenderedLinesToWidth,
 	clampRenderedLineToWidth,
 } from "./line-width-safety.ts";
-import { PresentationText as Text } from "./presentation-text.ts";
-import {
-	pluralize,
-	sanitizeAnsiForThemedOutput,
-	sanitizeTerminalControls,
-} from "./render-utils.ts";
+import { DerivedRows, PresentationText as Text } from "./presentation-text.ts";
+import { pluralize, sanitizeTerminalControls } from "./render-utils.ts";
 import { boundedPresentationSource } from "./source-bounds.ts";
 import {
 	DEFAULT_TOOL_DISPLAY_CONFIG,
 	type DiffIndicatorMode,
+	type ExpandKeyConfig,
 	type ToolDisplayConfig,
 } from "./types.ts";
 
@@ -2231,6 +2229,7 @@ function applyLineLimit(
 	maxExpandedLines: number,
 	totalHunks: number,
 	theme: DiffTheme,
+	expandKey: string,
 	inputCapped = false,
 ): string[] {
 	const expandedLimit = Number.isFinite(maxExpandedLines)
@@ -2259,6 +2258,7 @@ function applyLineLimit(
 		{
 			remainingLines: remaining,
 			hiddenHunks,
+			expandKey,
 		},
 		width,
 		DIFF_WIDTH_OPS,
@@ -2382,29 +2382,22 @@ function createDiffRenderCache() {
 
 function cappedInputComponent(component: Component, capped: boolean, theme: DiffTheme): Component {
 	if (!capped) return component;
-	return {
-		invalidate() {
-			component.invalidate();
-		},
-		render(width) {
-			const safe = normalizeDiffRenderWidth(width);
-			if (!safe) return [];
-			const candidates = [
-				"… (diff input capped; counts cover bounded preview only)",
-				"… input capped",
-				"… capped",
-				"…",
-			];
-			const notice = candidates.find((text) => visibleWidth(text) <= safe) ?? "…";
-			return [...component.render(safe), theme.fg("warning", notice)];
-		},
-	};
+	return new DerivedRows(component, (rows, width) => {
+		const candidates = [
+			"… (diff input capped; counts cover bounded preview only)",
+			"… input capped",
+			"… capped",
+			"…",
+		];
+		const notice = candidates.find((text) => visibleWidth(text) <= width) ?? "…";
+		return [...rows, theme.fg("warning", notice)];
+	});
 }
 
 export function renderEditDiffResult(
 	details: unknown,
 	options: DiffRenderOptions,
-	config: ToolDisplayConfig,
+	config: ToolDisplayConfig & ExpandKeyConfig,
 	theme: DiffTheme,
 	fallbackText: string,
 ): Component {
@@ -2413,9 +2406,9 @@ export function renderEditDiffResult(
 	const finish = (component: Component) => cappedInputComponent(component, source.capped, theme);
 	if (!diffText.trim()) {
 		if (!fallbackText.trim()) {
-			return finish(new Text(theme.fg("muted", "↳ edit completed (no diff payload)"), 0, 0));
+			return finish(new Text(theme.fg("muted", "↳ edit completed (no diff payload)")));
 		}
-		return finish(new Text(theme.fg("toolOutput", fallbackText), 0, 0));
+		return finish(new Text(theme.fg("toolOutput", fallbackText)));
 	}
 
 	let parsed: ParsedDiff;
@@ -2423,11 +2416,11 @@ export function renderEditDiffResult(
 		parsed = parseDiff(source.lines);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		return finish(new Text(theme.fg("warning", `↳ unable to render diff: ${message}`), 0, 0));
+		return finish(new Text(theme.fg("warning", `↳ unable to render diff: ${message}`)));
 	}
 
 	if (parsed.entries.length === 0) {
-		return finish(new Text(theme.fg("muted", "↳ no diff data"), 0, 0));
+		return finish(new Text(theme.fg("muted", "↳ no diff data")));
 	}
 
 	const splitRows = buildSplitRows(parsed.entries);
@@ -2526,6 +2519,7 @@ export function renderEditDiffResult(
 				config.expandedPreviewMaxLines,
 				parsed.stats.hunks,
 				theme,
+				config.expandKey,
 				source.capped,
 			);
 			const frame = renderDiffFrameLine(safeWidth, theme);
@@ -2783,15 +2777,15 @@ function renderWriteOverwriteGuardRows(
 export function renderWriteDiffResult(
 	content: string | undefined,
 	options: DiffRenderOptions,
-	config: ToolDisplayConfig,
+	config: ToolDisplayConfig & ExpandKeyConfig,
 	theme: DiffTheme,
 	fallbackText: string,
 ): Component {
 	if (typeof content !== "string") {
 		if (!fallbackText.trim()) {
-			return new Text(theme.fg("muted", "↳ write completed"), 0, 0);
+			return new Text(theme.fg("muted", "↳ write completed"));
 		}
-		return new Text(theme.fg("toolOutput", fallbackText), 0, 0);
+		return new Text(theme.fg("toolOutput", fallbackText));
 	}
 
 	const filePath = options.filePath?.trim() || "(unknown path)";
@@ -2803,8 +2797,6 @@ export function renderWriteDiffResult(
 	if (boundedContent.capped || boundedPrevious.capped)
 		return new Text(
 			theme.fg("warning", "↳ write diff omitted (bounded source/per-line preview limit)"),
-			0,
-			0,
 		);
 	const lines = boundedContent.lines;
 	const previousLines = boundedPrevious.lines;
@@ -2927,6 +2919,7 @@ export function renderWriteDiffResult(
 				config.expandedPreviewMaxLines,
 				data.hunkCount,
 				theme,
+				config.expandKey,
 			);
 			const frame = renderDiffFrameLine(safeWidth, theme);
 			const renderedLines =

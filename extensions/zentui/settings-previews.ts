@@ -1,13 +1,16 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { renderAccentRailEditorFrame } from "./accent-rail-editor.ts";
-import type { PolishedTuiConfig } from "./config.ts";
+import type {
+	PolishedTuiConfig,
+	ThinkingStepsComponentConfig,
+	ThinkingStepsMode,
+} from "./config.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
 import { renderMinimalistFrame } from "./minimalist-editor.ts";
 import { safeThemeFg } from "./style.ts";
-import { createThinkingStepsRows } from "./thinking-experimental.ts";
+import { ThinkingLook } from "./thinking-looks.ts";
 import { formatThinkingStatus, thinkingStatusLabels } from "./thinking-status.ts";
-import { parseThinkingSteps } from "./thinking-steps.ts";
 import { renderPolishedEditorFrame } from "./ui.ts";
 import { makeMarkdownTheme, renderUserMessageStyle } from "./user-message-styles.ts";
 
@@ -16,22 +19,19 @@ export const SETTINGS_PREVIEW_MAX_ROWS = 10;
 export const EDITOR_PREVIEW_INPUT = "Explain this change safely.";
 export const USER_MESSAGE_PREVIEW_MARKDOWN = "Please review **this change** safely.";
 export const THINKING_STEPS_PREVIEW_MARKDOWN = [
-	"# Inspect the change",
-	"# Map the affected surface",
-	"# Parse structural labels",
-	"# Check narrow widths",
-	"# Preserve [literal] labels",
-	"# Validate rendered output",
-	"# Verify compatibility",
-].join("\n");
+	"**Finding the session loader**",
+	"Expired sessions still load, so the check is missing or never reached.",
+	"**Checking who else reads sessions**",
+	"The server and the admin pages may read the files directly. If they do, a check in the loader alone won't be enough.",
+].join("\n\n");
 type ThinkingPreviewState = Readonly<{
 	available: boolean;
 	rendererAvailable?: boolean;
-	streamingAvailable?: boolean;
-	streamingPoisoned?: boolean;
+	toggleAvailable?: boolean;
+	togglePoisoned?: boolean;
 	active: boolean;
-	activeMode?: "rail" | "tree" | "streaming";
-	startup: Readonly<{ enabled: boolean; mode: "rail" | "tree" | "streaming" }>;
+	activeMode?: ThinkingStepsMode;
+	startup: Readonly<ThinkingStepsComponentConfig>;
 	restartRequired: boolean;
 	reason?: string;
 }>;
@@ -193,7 +193,7 @@ export function renderThinkingStepsSettingsPreview(
 			? {
 					available: capability,
 					active: false,
-					startup: { enabled: false, mode: "tree" },
+					startup: { enabled: false, mode: "steps", icon: "none" },
 					restartRequired: capability,
 				}
 			: "state" in capability
@@ -201,7 +201,7 @@ export function renderThinkingStepsSettingsPreview(
 				: {
 						available: capability.available,
 						active: false,
-						startup: { enabled: false, mode: "tree" },
+						startup: { enabled: false, mode: "steps", icon: "none" },
 						restartRequired: false,
 					};
 	const status = formatThinkingStatus(thinkingStatusLabels(thinkingSteps, state));
@@ -219,34 +219,16 @@ export function renderThinkingStepsSettingsPreview(
 			previewWidth,
 		);
 	}
+	const { mode, icon } = thinkingSteps;
 	const markdownTheme = makeMarkdownTheme(theme);
-	const defaultTextStyle = {
-		color: (text: string) => theme.fg("thinkingText", text),
-		italic: true,
-	};
-	const native = new Markdown(
-		THINKING_STEPS_PREVIEW_MARKDOWN,
-		0,
-		0,
-		markdownTheme,
-		defaultTextStyle,
-	);
-	const steps = parseThinkingSteps(THINKING_STEPS_PREVIEW_MARKDOWN);
-	const rows = steps
-		? createThinkingStepsRows(
-				native,
-				{
-					text: THINKING_STEPS_PREVIEW_MARKDOWN,
-					paddingX: 0,
-					paddingY: 0,
-					theme: markdownTheme,
-					defaultTextStyle,
-				},
-				steps,
-				thinkingSteps.mode,
-				true,
-				() => theme,
-			).render(previewWidth)
-		: native.render(previewWidth);
+	const rows = [true, false].flatMap((live) => {
+		const look = new ThinkingLook(
+			() => ({ mode, icon, opened: false, quiet: false, elapsed: 7_100 }),
+			() => theme,
+		);
+		const native = new Markdown(THINKING_STEPS_PREVIEW_MARKDOWN, 0, 0, markdownTheme);
+		const shape = { paddingX: 1, theme: markdownTheme };
+		return look.update(native, shape, THINKING_STEPS_PREVIEW_MARKDOWN, live).render(previewWidth);
+	});
 	return boundedRows([...statusRows, ...rows], previewWidth);
 }

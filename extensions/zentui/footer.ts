@@ -430,12 +430,13 @@ export function installFooter(
 							state.cacheWriteLabel,
 						)
 					: "";
-				const subscriptionLabel = state.subscription
+				const billing = state.subscription ? "(sub)" : state.payAsYouGo ? "(payg)" : "";
+				const subscriptionLabel = billing
 					? renderStyleForSource(
 							theme,
 							colorSource,
 							componentColor(config, "footer", "cost"),
-							"(sub)",
+							billing,
 						)
 					: "";
 				const autoCompactionLabel = state.autoCompaction

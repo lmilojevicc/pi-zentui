@@ -27,6 +27,8 @@ export type FooterState = GitStatusSummary & {
 	costLabel: string;
 	usageTotals: UsageTotals;
 	subscription: boolean;
+	/** Radius bills the selected model to pay-as-you-go credits. */
+	payAsYouGo: boolean;
 	autoCompaction: boolean;
 	runtime?: RuntimeInfo;
 	packageVersion?: PackageVersionResult;
@@ -53,6 +55,7 @@ export function createInitialState(gitDefaults: GitStatusSummary): FooterState {
 			cost: 0,
 		},
 		subscription: false,
+		payAsYouGo: false,
 		autoCompaction: false,
 		runtime: undefined,
 		packageVersion: undefined,
@@ -103,5 +106,6 @@ export function syncState(
 	state.contextLabel = options.includeContextLabel === false ? "--" : buildContextLabel(ctx);
 	syncUsageState(state, totals, cacheHitIcon);
 	state.subscription = telemetry.subscription === true;
+	state.payAsYouGo = telemetry.payAsYouGo === true;
 	state.autoCompaction = telemetry.autoCompaction === true;
 }

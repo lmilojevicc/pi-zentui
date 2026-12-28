@@ -7,11 +7,11 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
 	AssistantMessageComponent: undefined,
 }));
 
-describe("Streaming (Experimental) optional private export", () => {
+describe("Streaming optional private export", () => {
 	it("loads fail-open and preserves the selected mode when the private constructor is absent", async () => {
 		const { ThinkingExperimentalController } =
 			await import("../extensions/zentui/thinking-experimental");
-		const config = { enabled: true, mode: "streaming" as const };
+		const config = { enabled: true, mode: "streaming" as const, icon: "none" as const };
 		const value = new ThinkingExperimentalController(() => config);
 		const ctx = {
 			mode: "tui",
@@ -25,7 +25,7 @@ describe("Streaming (Experimental) optional private export", () => {
 			applied: false,
 			reason: expect.stringContaining("unavailable"),
 		});
-		expect(config).toEqual({ enabled: true, mode: "streaming" });
+		expect(config).toEqual({ enabled: true, mode: "streaming", icon: "none" });
 		value.shutdown();
 	});
 

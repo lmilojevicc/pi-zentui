@@ -2,29 +2,20 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as PiCodingAgent from "@earendil-works/pi-coding-agent";
 import * as PiTui from "@earendil-works/pi-tui";
-import {
-	type Component,
-	getKeybindings,
-	Markdown,
-	Spacer,
-	Text,
-	truncateToWidth,
-	visibleWidth,
-} from "@earendil-works/pi-tui";
-import type { ThinkingStepsComponentConfig, ThinkingStepsMode } from "./config.ts";
+import { type Component, getKeybindings, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
+import type { ThinkingIcon, ThinkingStepsComponentConfig, ThinkingStepsMode } from "./config.ts";
 import {
 	installPrototypePatch,
 	isPrototypePatchCurrent,
 	type PrototypePatchRegistration,
 } from "./prototype-patch-registry.ts";
-import { formatThinkingStatus, thinkingStatusLabels } from "./thinking-status.ts";
 import {
-	THINKING_STEPS_MAX_RETAINED_SOURCE_LENGTH,
-	type ThinkingStep,
-	type ThinkingStepsParseResult,
-	ThinkingStepsParser,
-	type ThinkingStepsRejection,
-} from "./thinking-steps.ts";
+	ThinkingLook,
+	type ThinkingLookMode,
+	type ThinkingLookTheme,
+	type ThinkingLookView,
+} from "./thinking-looks.ts";
+import { formatThinkingStatus, thinkingStatusLabels } from "./thinking-status.ts";
 
 /*
  * The rendered-row folding and lifecycle below are adapted from
@@ -92,6 +83,7 @@ function requestTerminalRender(): void {
 type HiddenState = { own: boolean; value: boolean | undefined };
 
 type TrackedState = {
+	component: object;
 	message: AssistantMessage;
 	timestamp: number | undefined;
 	args: unknown[];
@@ -99,10 +91,15 @@ type TrackedState = {
 	incomplete: boolean;
 	nativeHidden: HiddenState;
 	folded: boolean;
-	structuralCache: ThinkingRunParseCache;
+	looks: Map<number, ThinkingLook>;
 };
 
-type Timing = { startedAt?: number; completedAt?: number };
+type Timing = {
+	startedAt?: number;
+	completedAt?: number;
+	/** Each stretch of thinking by itself; answers and tools between them do not count. */
+	runs?: Map<number, { startedAt: number; completedAt?: number }>;
+};
 
 type KeybindingsShape = {
 	getDefinition(action: string): unknown;
@@ -117,20 +114,18 @@ type ToggleInput = Readonly<{
 	rawFallback: boolean;
 }>;
 
-export type ThinkingExperimentalDiagnostics = Readonly<
-	{
-		trackedComponents: number;
-		activeComponents: number;
-		lastTimerWork: number;
-	} & ThinkingStructuralDegradation
->;
+export type ThinkingExperimentalDiagnostics = Readonly<{
+	trackedComponents: number;
+	activeComponents: number;
+	lastTimerWork: number;
+}>;
 
 export type ThinkingExperimentalState = Readonly<{
 	/** Backward-compatible alias for whole renderer availability. */
 	available: boolean;
 	rendererAvailable: boolean;
-	streamingAvailable: boolean;
-	streamingPoisoned: boolean;
+	toggleAvailable: boolean;
+	togglePoisoned: boolean;
 	active: boolean;
 	activeMode?: ThinkingStepsMode;
 	startup: Readonly<ThinkingStepsComponentConfig>;
@@ -167,239 +162,18 @@ type NativeMarkdownShape = {
 	options?: ConstructorParameters<typeof Markdown>[5];
 };
 
-type AccentTheme = { fg(color: "accent", text: string): string };
-type StructuralThinkingMode = Exclude<ThinkingStepsMode, "streaming">;
-
-/*
- * The visual title/connector language below is adapted from pi-thinking-steps d0a59a4.
- *
- * MIT License
- *
- * Copyright (c) 2026 Marc Mironescu / FluxGear
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
-const IMAGE_SOURCE_PATTERN = /!\[[^\]]*\]\(/;
-
-function unsafeRenderedRow(source: string, row: string): boolean {
-	return (
-		IMAGE_SOURCE_PATTERN.test(source) ||
-		row.includes("\x1b_G") ||
-		/\x1b\]1337;File=/.test(row) ||
-		visibleWidth(row) === 0
-	);
-}
-
-function croppedMarkdownRow(markdown: Markdown, source: string, width: number): string | undefined {
-	if (width <= 0) return undefined;
-	const rows = markdown.render(width);
-	const first = rows[0];
-	if (!first || unsafeRenderedRow(source, first)) return undefined;
-	if (rows.length > 1) {
-		if (width === 1) return "…";
-		return `${truncateToWidth(first, width - 1, "")}…`;
-	}
-	return visibleWidth(first) <= width ? first : truncateToWidth(first, width, "…");
-}
-
-/** A width-bounded private replacement for one native contiguous thinking run. */
-export class ThinkingStepsRows implements Component {
-	private readonly title: Markdown;
-	// Content and presentation are constructor-fixed; retain only the last successful layout.
-	private renderedCache: { width: number; theme: AccentTheme; rows: string[] } | undefined;
-	private readonly labels: Array<
-		{ source: string; markdown: Markdown } | { omitted: number; markdown?: undefined }
-	>;
-
-	constructor(
-		private readonly native: Component,
-		private readonly shape: NativeMarkdownShape,
-		steps: readonly ThinkingStep[],
-		private readonly mode: StructuralThinkingMode,
-		private readonly incomplete: boolean,
-		private readonly getTheme: () => AccentTheme,
-		private readonly onPresentation?: (visible: boolean) => void,
-		private readonly onInvalidate?: () => void,
-	) {
-		const selected = mode === "rail" ? steps : steps.slice(-5);
-		this.title = new Markdown(
-			"**Thinking**",
-			0,
-			0,
-			shape.theme,
-			shape.defaultTextStyle,
-			shape.options,
-		);
-		this.labels = selected.flatMap((step, index) => {
-			const omitted = index > 0 ? step.number - (selected[index - 1]?.number ?? 0) - 1 : 0;
-			return [
-				...(omitted > 0 ? [{ omitted }] : []),
-				{
-					source: step.label,
-					markdown: new Markdown(
-						step.label,
-						0,
-						0,
-						shape.theme,
-						shape.defaultTextStyle,
-						shape.options,
-					),
-				},
-			];
-		});
-	}
-
-	private renderNative(width: number): string[] {
-		this.renderedCache = undefined;
-		this.onPresentation?.(false);
-		// Hosts may return a read-only view; callers may mutate the returned array.
-		return [...this.native.render(width)];
-	}
-
-	render(width: number): string[] {
-		try {
-			let theme: AccentTheme | undefined;
-			const cached = this.renderedCache;
-			if (cached?.width === width) {
-				// The host theme getter is a read-only lookup, including on cache hits.
-				theme = this.getTheme();
-				if (cached.theme === theme) {
-					this.onPresentation?.(true);
-					return [...cached.rows];
-				}
-			}
-			const outer = this.shape.paddingX;
-			const innerWidth = Math.floor(width) - outer * 2;
-			const titleConnector = this.mode === "rail" ? "│ " : "┆ ";
-			const titleBudget = innerWidth - visibleWidth(titleConnector);
-			const title = croppedMarkdownRow(this.title, "**Thinking**", titleBudget);
-			if (!title) return this.renderNative(width);
-			const renderedLabels: Array<{ connector: string; label: string }> = [];
-			for (const [index, value] of this.labels.entries()) {
-				const final = index === this.labels.length - 1;
-				const connector =
-					this.mode === "rail"
-						? final && this.incomplete
-							? "│ • "
-							: "│ "
-						: final
-							? this.incomplete
-								? "└─ • "
-								: "└─ · "
-							: "├─ · ";
-				const budget = innerWidth - visibleWidth(connector);
-				if (!value.markdown) {
-					if (budget <= 0) return this.renderNative(width);
-					const marker = `… ${value.omitted} ${value.omitted === 1 ? "step" : "steps"} omitted`;
-					renderedLabels.push({ connector, label: truncateToWidth(marker, budget, "…") });
-					continue;
-				}
-				const label = croppedMarkdownRow(value.markdown, value.source, budget);
-				if (!label) return this.renderNative(width);
-				renderedLabels.push({ connector, label });
-			}
-			theme ??= this.getTheme();
-			const left = " ".repeat(outer);
-			const right = " ".repeat(outer);
-			const rows = [
-				`${left}${theme.fg("accent", titleConnector)}${title}${right}`,
-				...renderedLabels.map(
-					({ connector, label }) => `${left}${theme.fg("accent", connector)}${label}${right}`,
-				),
-			];
-			if (!rows.every((row) => visibleWidth(row) <= width)) return this.renderNative(width);
-			this.renderedCache = { width, theme, rows };
-			this.onPresentation?.(true);
-			// Containers and decorators may mutate their returned array.
-			return [...rows];
-		} catch {
-			return this.renderNative(width);
-		}
-	}
-
-	invalidate(): void {
-		this.renderedCache = undefined;
-		this.onInvalidate?.();
-		this.native.invalidate();
-		this.title.invalidate();
-		for (const label of this.labels) label.markdown?.invalidate();
-	}
-}
-
-/** Pure factory shared by settings previews and the private assistant wrapper. */
-export function createThinkingStepsRows(
-	native: Component,
-	shape: NativeMarkdownShape,
-	steps: readonly ThinkingStep[],
-	mode: StructuralThinkingMode,
-	incomplete: boolean,
-	getTheme: () => AccentTheme,
-): ThinkingStepsRows {
-	return new ThinkingStepsRows(native, shape, steps, mode, incomplete, getTheme);
-}
-
 class FoldContext {
-	readonly sections: FoldedThinkingSection[] = [];
-	private preparedWidth: number | undefined;
-	private allocations = new Map<FoldedThinkingSection, string[]>();
-	private hidden = false;
 	private headerMarkdown: Markdown | undefined;
 	private headerText: string | undefined;
 
 	constructor(
 		readonly incomplete: boolean,
-		readonly header: (hidden: boolean) => string,
+		private readonly header: (hidden: boolean) => string,
 		private readonly template: NativeMarkdownShape,
 	) {}
 
-	add(section: FoldedThinkingSection): void {
-		this.sections.push(section);
-	}
-
-	prepare(width: number): void {
-		if (this.preparedWidth === width) return;
-		const rendered = this.sections.map((section) => section.renderNative(width));
-		const total = rendered.reduce((count, rows) => count + rows.length, 0);
-		this.hidden = !this.incomplete || total > THINKING_EXPERIMENTAL_TAIL_ROWS;
-		let remaining = this.incomplete ? Math.min(total, THINKING_EXPERIMENTAL_TAIL_ROWS) : 0;
-		this.allocations = new Map();
-		for (let index = rendered.length - 1; index >= 0; index -= 1) {
-			const rows = rendered[index] ?? [];
-			const take = Math.min(remaining, rows.length);
-			this.allocations.set(
-				this.sections[index] as FoldedThinkingSection,
-				take > 0 ? rows.slice(-take) : [],
-			);
-			remaining -= take;
-		}
-		this.preparedWidth = width;
-	}
-
-	rowsFor(section: FoldedThinkingSection, width: number): string[] {
-		this.prepare(width);
-		return this.allocations.get(section) ?? [];
-	}
-
-	headerRows(width: number): readonly string[] {
-		this.prepare(width);
-		const text = this.header(this.hidden);
+	headerRows(width: number, hidden: boolean): readonly string[] {
+		const text = this.header(hidden);
 		if (!this.headerMarkdown) {
 			this.headerMarkdown = new Markdown(
 				text,
@@ -417,13 +191,12 @@ class FoldContext {
 	}
 
 	invalidate(): void {
-		this.preparedWidth = undefined;
-		this.allocations.clear();
 		this.headerMarkdown = undefined;
 		this.headerText = undefined;
 	}
 }
 
+/** Streaming: a title and the last native rows while the model thinks, the title alone after. */
 class FoldedThinkingSection implements Component {
 	private nativeRows: readonly string[] = [];
 	private preparedWidth: number | undefined;
@@ -431,22 +204,19 @@ class FoldedThinkingSection implements Component {
 	constructor(
 		private readonly native: Markdown,
 		private readonly context: FoldContext,
-		private readonly first: boolean,
-	) {
-		context.add(this);
-	}
+	) {}
 
-	renderNative(width: number): readonly string[] {
+	render(width: number): string[] {
 		if (this.preparedWidth !== width) {
 			this.nativeRows = this.native.render(width);
 			this.preparedWidth = width;
 		}
-		return this.nativeRows;
-	}
-
-	render(width: number): string[] {
-		const rows = this.context.rowsFor(this, width);
-		return this.first ? [...this.context.headerRows(width), ...rows] : rows;
+		const live = this.context.incomplete;
+		const hidden = !live || this.nativeRows.length > THINKING_EXPERIMENTAL_TAIL_ROWS;
+		return [
+			...this.context.headerRows(width, hidden),
+			...(live ? this.nativeRows.slice(-THINKING_EXPERIMENTAL_TAIL_ROWS) : []),
+		];
 	}
 
 	invalidate(): void {
@@ -484,18 +254,6 @@ type ThinkingMarkdownLayout = Readonly<{
 	matches: readonly ThinkingMarkdownMatch[];
 	descriptors: readonly NativeChildDescriptor[];
 }>;
-
-class NativeThinkingRun implements Component {
-	constructor(private readonly children: readonly Component[]) {}
-
-	render(width: number): string[] {
-		return this.children.flatMap((child) => child.render(width));
-	}
-
-	invalidate(): void {
-		for (const child of this.children) child.invalidate();
-	}
-}
 
 const legacyLengthMarkers = [
 	"Error: Model stopped because it reached the maximum output token limit. The response may be incomplete.",
@@ -696,261 +454,65 @@ export function hasThinkingExperimentalMarkdownIdentity(
 	return Boolean(owned && thinkingMarkdownLayout(owned.children, message) !== undefined);
 }
 
-function activeThinkingRun(message: AssistantMessage, incomplete: boolean): number | undefined {
-	if (!incomplete || message.content.at(-1)?.type !== "thinking") return undefined;
-	let nextRun = 0;
-	let contiguousRun: number | undefined;
-	for (const content of message.content) {
-		if (content.type !== "thinking") {
-			contiguousRun = undefined;
-			continue;
-		}
-		contiguousRun ??= nextRun++;
+/** Whether the message still ends in thinking. An answer or a tool call after it closes it. */
+function endsThinking(message: AssistantMessage): boolean {
+	for (let index = message.content.length - 1; index >= 0; index -= 1) {
+		const content = message.content[index];
+		if (content?.type !== "thinking") return false;
+		if (content.thinking.trim()) return true;
 	}
-	return contiguousRun;
+	return false;
 }
 
-type ThinkingRunParseEntry = {
-	/** Trailing window of the parsed source (the whole source while it fits the budget). */
-	source: string;
-	sourceStart: number;
-	sourceLength: number;
-	head: string;
-	parser: ThinkingStepsParser;
-	/** Absent while the latest source is rejected; the parser may still resume from a longer one. */
-	result: ThinkingStepsParseResult | undefined;
-	rejection: ThinkingStepsRejection | undefined;
-	active: boolean;
-	token: symbol;
-	presented: boolean;
-	steps: readonly ThinkingStep[];
-};
-
-/**
- * Shown labels must persist, except that the last may finish streaming. Labels appended in the
- * same frame that opens a fence are accepted only when an image cannot hide behind them.
- */
-function continuesShownSteps(
-	shown: readonly ThinkingStep[],
-	next: readonly ThinkingStep[],
-): boolean {
-	const last = shown.at(-1)?.number;
-	if (last === undefined) return false;
-	const labels = new Map(shown.map((step) => [step.number, step.label]));
-	return next.every((step) => {
-		if (step.number > last) return !IMAGE_SOURCE_PATTERN.test(step.label);
-		const label = labels.get(step.number);
-		if (label === undefined) return false;
-		return step.number === last ? step.label.startsWith(label) : step.label === label;
-	});
-}
-
-type ParsedThinkingRun = ThinkingRunParseEntry & { result: ThinkingStepsParseResult };
-
-export type ThinkingStructuralDegradation = Readonly<{
-	/** Runs currently rendered natively because their structure could not be parsed. */
-	fallbackRuns: number;
-	lastFallbackReason?: ThinkingStepsRejection;
-	/** Steps parsed but not shown, and labels shortened, across the cached runs. */
-	omittedSteps: number;
-	clampedLabels: number;
+type ThinkingRunView = Readonly<{
+	mode: ThinkingStepsMode;
+	/** Streaming's title row. */
+	header: (run: number, live: boolean, hidden: boolean) => string;
+	/** Tells the owner which run is open, so each one is timed by itself. */
+	begin: (runs: readonly number[], live: number | undefined) => void;
+	/** The kept component for a run, so its text and layout survive updates. */
+	look: (run: number) => ThinkingLook;
 }>;
-
-const SOURCE_HEAD_LENGTH = 128;
-
-/**
- * Per-component parse state, shared source budget across runs; never retains rendered/theme-colored
- * rows. Longer sources keep only a verification window: the settled prefix lives in the parser.
- */
-class ThinkingRunParseCache {
-	private entries = new Map<number, ThinkingRunParseEntry>();
-	private fallbacks = new Map<number, ThinkingStepsRejection>();
-
-	clear(): void {
-		this.entries.clear();
-		this.fallbacks.clear();
-	}
-
-	retainRuns(runs: ReadonlySet<number>): void {
-		for (const run of this.entries.keys()) if (!runs.has(run)) this.entries.delete(run);
-		for (const run of this.fallbacks.keys()) if (!runs.has(run)) this.fallbacks.delete(run);
-	}
-
-	degradation(): ThinkingStructuralDegradation {
-		let omittedSteps = 0;
-		let clampedLabels = 0;
-		for (const entry of this.entries.values()) {
-			omittedSteps += entry.result?.omittedSteps ?? 0;
-			clampedLabels += entry.result?.clampedLabels ?? 0;
-		}
-		const lastFallbackReason = [...this.fallbacks.values()].at(-1);
-		return {
-			fallbackRuns: this.fallbacks.size,
-			...(lastFallbackReason ? { lastFallbackReason } : {}),
-			omittedSteps,
-			clampedLabels,
-		};
-	}
-
-	presentationListener(run: number, token: symbol): (visible: boolean) => void {
-		return (visible) => {
-			const entry = this.entries.get(run);
-			if (entry?.token === token) entry.presented = visible;
-		};
-	}
-
-	/** True when `source` only appends to the text the entry was parsed from. */
-	private static extends(entry: ThinkingRunParseEntry, source: string): boolean {
-		return (
-			source.length >= entry.sourceLength &&
-			source.startsWith(entry.head) &&
-			source.startsWith(entry.source, entry.sourceStart)
-		);
-	}
-
-	parse(run: number, source: string, active: boolean): ParsedThinkingRun | undefined {
-		const previous = this.entries.get(run);
-		const appendOnly = previous !== undefined && ThinkingRunParseCache.extends(previous, source);
-		const unchanged = appendOnly && previous.sourceLength === source.length;
-		if (unchanged && previous.active === active) return this.settle(run, previous);
-		const parser = appendOnly ? previous.parser : new ThinkingStepsParser();
-		let result: ThinkingStepsParseResult | undefined;
-		let rejection: ThinkingStepsRejection | undefined;
-		if (unchanged) {
-			({ result, rejection } = previous);
-		} else {
-			const advance = parser.advance(source);
-			if ("result" in advance) result = advance.result;
-			else rejection = advance.rejection;
-		}
-		this.entries.delete(run);
-		const sourceStart = Math.max(0, source.length - THINKING_STEPS_MAX_RETAINED_SOURCE_LENGTH);
-		const entry: ThinkingRunParseEntry = {
-			source: source.slice(sourceStart),
-			sourceStart,
-			sourceLength: source.length,
-			head: source.slice(0, SOURCE_HEAD_LENGTH),
-			parser,
-			result,
-			rejection,
-			active,
-			token: Symbol(),
-			presented: false,
-			steps: result?.steps ?? [],
-		};
-		// Only an already displayed, append-only active run may survive unfinished syntax.
-		if (
-			result &&
-			active &&
-			previous?.active &&
-			previous.presented &&
-			appendOnly &&
-			continuesShownSteps(previous.steps, entry.steps)
-		)
-			entry.presented = true;
-		this.entries.set(run, entry);
-		let size = 0;
-		for (const value of this.entries.values()) size += value.source.length;
-		while (size > THINKING_STEPS_MAX_RETAINED_SOURCE_LENGTH) {
-			const oldest = this.entries.entries().next().value;
-			if (!oldest) break;
-			size -= oldest[1].source.length;
-			this.entries.delete(oldest[0]);
-		}
-		return this.settle(run, entry);
-	}
-
-	private settle(run: number, entry: ThinkingRunParseEntry): ParsedThinkingRun | undefined {
-		if (entry.result) {
-			this.fallbacks.delete(run);
-			return entry as ParsedThinkingRun;
-		}
-		this.fallbacks.set(run, entry.rejection ?? "empty");
-		return undefined;
-	}
-}
 
 function replaceThinkingChildren(
 	instance: PatchableAssistant,
 	message: AssistantMessage,
-	mode: ThinkingStepsMode,
 	incomplete: boolean,
-	header: (hidden: boolean) => string,
-	getTheme: () => AccentTheme,
-	structuralCache: ThinkingRunParseCache,
+	view: ThinkingRunView,
 ): boolean {
 	const owned = writableOwnChildren(instance);
 	if (!owned) return false;
 	const { container, children } = owned;
 	const layout = thinkingMarkdownLayout(children, message, instance.thinkingVisibilityOverrides);
 	if (!layout) return false;
-	structuralCache.retainRuns(new Set(layout.matches.map((match) => match.run)));
 	if (layout.matches.length === 0) return true;
+	const liveRun = incomplete && endsThinking(message) ? layout.matches.at(-1)?.run : undefined;
+	view.begin(
+		layout.matches.map((match) => match.run),
+		liveRun,
+	);
 	const replacements = new Map<number, Component>();
-	const removals = new Set<number>();
-	if (mode === "streaming") {
-		structuralCache.clear();
-		const template = layout.matches[0]?.shape;
-		if (!template) return false;
-		const context = new FoldContext(incomplete, header, template);
-		for (const [position, match] of layout.matches.entries()) {
-			replacements.set(
-				match.index,
-				new FoldedThinkingSection(match.markdown, context, position === 0),
-			);
-		}
-	} else {
-		const runs = new Map<number, ThinkingMarkdownMatch[]>();
-		for (const match of layout.matches) {
-			const matches = runs.get(match.run) ?? [];
-			matches.push(match);
-			runs.set(match.run, matches);
-		}
-		const activeRun = activeThinkingRun(message, incomplete);
-		for (const [run, matches] of runs) {
-			const first = matches[0];
-			const last = matches.at(-1);
-			if (!first || !last) continue;
-			const source = matches.map((match) => match.shape.text).join("\n\n");
-			const entry = structuralCache.parse(run, source, run === activeRun);
-			if (!entry || (entry.result.unfinished && (!entry.active || !entry.presented))) continue;
-			const steps = entry.result.steps;
-			const nativeChildren = children.slice(first.index, last.index + 1);
-			const native =
-				nativeChildren.length === 1 ? first.markdown : new NativeThinkingRun(nativeChildren);
-			replacements.set(
-				first.index,
-				new ThinkingStepsRows(
-					native,
-					{ ...first.shape, text: source },
-					steps,
-					mode,
-					run === activeRun,
-					getTheme,
-					structuralCache.presentationListener(run, entry.token),
-					() => structuralCache.clear(),
-				),
-			);
-			for (let index = first.index + 1; index <= last.index; index += 1) removals.add(index);
+	for (const { index, markdown, shape, run } of layout.matches) {
+		const live = run === liveRun;
+		if (view.mode === "streaming") {
+			// Every stretch has its own title and tail; a later one never disappears into the first.
+			const context = new FoldContext(live, (hidden) => view.header(run, live, hidden), shape);
+			replacements.set(index, new FoldedThinkingSection(markdown, context));
+		} else {
+			replacements.set(index, view.look(run).update(markdown, shape, shape.text, live));
 		}
 	}
-	if (replacements.size === 0) return true;
-	const nextChildren = children.flatMap((child, index) => {
+	container.children = children.map((child, index) => {
 		const replacement = replacements.get(index);
-		if (replacement) {
-			// Keep the native callback and child-first mouse dispatch. The replacement
-			// retains the inner Markdown, not this wrapper, so no render cycle forms.
-			if (unwrapMouseRegion(child) !== child) {
-				const slot = Object.getOwnPropertyDescriptor(child, "child");
-				if (!slot || !("value" in slot) || !slot.writable) return [child];
-				(child as unknown as { child: Component }).child = replacement;
-				return [child];
-			}
-			return [replacement];
-		}
-		return removals.has(index) ? [] : [child];
+		if (!replacement) return child;
+		if (unwrapMouseRegion(child) === child) return replacement;
+		// Keep the native callback and child-first mouse dispatch. The replacement
+		// retains the inner Markdown, not this wrapper, so no render cycle forms.
+		const slot = Object.getOwnPropertyDescriptor(child, "child");
+		if (!slot || !("value" in slot) || !slot.writable) return child;
+		(child as unknown as { child: Component }).child = replacement;
+		return child;
 	});
-	container.children = nextChildren;
 	return true;
 }
 
@@ -1035,8 +597,8 @@ export class ThinkingExperimentalController {
 	private displaced = false;
 	private restartRequired = false;
 	private unavailableReason: string | undefined;
-	private streamingUnavailableReason: string | undefined;
-	private streamingListenerPoisoned = false;
+	private inputUnavailableReason: string | undefined;
+	private inputPoisoned = false;
 	private disposed = false;
 	private resourceToken = 0;
 	private timerToken = 0;
@@ -1055,8 +617,9 @@ export class ThinkingExperimentalController {
 	private currentMessage: AssistantMessage | undefined;
 	private rerendering = false;
 	private shapeFailureDuringRerender: string | undefined;
-	private startup: ThinkingStepsComponentConfig = { enabled: false, mode: "tree" };
+	private startup: ThinkingStepsComponentConfig = { enabled: false, mode: "steps", icon: "none" };
 	private activeMode: ThinkingStepsMode | undefined;
+	private activeIcon: ThinkingIcon = "none";
 
 	constructor(
 		private readonly getConfig: () => ThinkingStepsComponentConfig,
@@ -1085,12 +648,12 @@ export class ThinkingExperimentalController {
 		const rendererAvailable = !this.unavailableReason && !this.displaced;
 		const reason = this.displaced
 			? "Private renderer patch ownership was displaced"
-			: (this.unavailableReason ?? this.streamingUnavailableReason);
+			: (this.unavailableReason ?? this.inputUnavailableReason);
 		return Object.freeze({
 			available: rendererAvailable,
 			rendererAvailable,
-			streamingAvailable: !this.streamingUnavailableReason,
-			streamingPoisoned: this.streamingListenerPoisoned,
+			toggleAvailable: !this.inputUnavailableReason,
+			togglePoisoned: this.inputPoisoned,
 			active: this.active && !this.displaced,
 			...(this.activeMode ? { activeMode: this.activeMode } : {}),
 			startup: Object.freeze({ ...this.startup }),
@@ -1109,25 +672,10 @@ export class ThinkingExperimentalController {
 
 	get diagnostics(): ThinkingExperimentalDiagnostics {
 		const tracked = this.trackedEntries();
-		let fallbackRuns = 0;
-		let omittedSteps = 0;
-		let clampedLabels = 0;
-		let lastFallbackReason: ThinkingStepsRejection | undefined;
-		for (const [, state] of tracked) {
-			const degradation = state.structuralCache.degradation();
-			fallbackRuns += degradation.fallbackRuns;
-			omittedSteps += degradation.omittedSteps;
-			clampedLabels += degradation.clampedLabels;
-			lastFallbackReason = degradation.lastFallbackReason ?? lastFallbackReason;
-		}
 		return Object.freeze({
 			trackedComponents: tracked.length,
 			activeComponents: this.activeEntries().length,
 			lastTimerWork: this.lastTimerWork,
-			fallbackRuns,
-			...(lastFallbackReason ? { lastFallbackReason } : {}),
-			omittedSteps,
-			clampedLabels,
 		});
 	}
 
@@ -1135,15 +683,15 @@ export class ThinkingExperimentalController {
 	startSession(ctx: ExtensionContext): ThinkingExperimentalApplyResult {
 		this.disposed = false;
 		this.resourceToken += 1;
-		this.streamingUnavailableReason = undefined;
-		this.streamingListenerPoisoned = false;
+		this.inputUnavailableReason = undefined;
+		this.inputPoisoned = false;
 		if (ctx.hasUI && (ctx.mode === undefined || ctx.mode === "tui")) this.context = ctx;
 		this.startup = { ...this.getConfig() };
 		this.restartRequired = false;
 		this.activeMode = undefined;
 		if (!this.startup.enabled) return { applied: true };
 		if (!this.context) {
-			this.unavailableReason = "Thinking (Experimental) requires a TUI session";
+			this.unavailableReason = "Thinking requires a TUI session";
 			this.restartRequired = true;
 			return this.failureResult();
 		}
@@ -1151,12 +699,12 @@ export class ThinkingExperimentalController {
 			this.restartRequired = true;
 			return this.failureResult();
 		}
-		if (this.startup.mode === "streaming" && !this.resolveToggleInput()) {
+		if (!this.resolveToggleInput()) {
 			this.restartRequired = true;
 			return this.failureResult();
 		}
 		if (!this.install()) {
-			this.unavailableReason ??= "Experimental renderer unavailable; using native thinking";
+			this.unavailableReason ??= "Thinking renderer unavailable; using native thinking";
 			this.restartRequired = true;
 			return this.failureResult();
 		}
@@ -1164,15 +712,13 @@ export class ThinkingExperimentalController {
 			this.restartRequired = true;
 			return this.failureResult();
 		}
-		if (this.startup.mode === "streaming") {
-			const acquired = this.acquireStreamingResources();
-			if (!acquired.applied) {
-				this.restartRequired = true;
-				return this.failureResult();
-			}
+		if (!this.acquireResources().applied) {
+			this.restartRequired = true;
+			return this.failureResult();
 		}
 		this.active = true;
 		this.activeMode = this.startup.mode;
+		this.activeIcon = this.startup.icon;
 		return { applied: true };
 	}
 
@@ -1183,7 +729,8 @@ export class ThinkingExperimentalController {
 			this.restartRequired = false;
 			return this.active ? this.deactivate() : { applied: true };
 		}
-		if (this.active && this.activeMode === desired.mode) {
+		const { mode, icon } = desired;
+		if (this.active && this.activeMode === mode && this.activeIcon === icon) {
 			this.restartRequired = false;
 			return { applied: true };
 		}
@@ -1197,30 +744,13 @@ export class ThinkingExperimentalController {
 			this.restartRequired = true;
 			return this.failureResult();
 		}
-		const previousMode = this.activeMode;
-		if (!previousMode) {
-			this.restartRequired = true;
-			return this.failureResult();
-		}
-		if (desired.mode === "streaming") {
-			// Streaming owns terminal input and a timer. Never acquire either from a
-			// settings callback: entering Streaming is an explicit restart boundary.
-			this.restartRequired = true;
-			return this.failureResult();
-		}
-		const streamingCleanupSucceeded =
-			previousMode !== "streaming" || this.releaseStreamingResources();
+		// Every style shares the toggle key and the clock, so a change only repaints.
 		this.expanded = false;
-		this.activeMode = desired.mode;
+		this.activeMode = mode;
+		this.activeIcon = icon;
 		this.restartRequired = false;
-		for (const [, state] of this.trackedEntries()) state.structuralCache.clear();
 		this.rerenderTracked();
-		const result = this.liveTransitionResult(desired.mode);
-		if (!result.applied || streamingCleanupSucceeded) return result;
-		return {
-			applied: true,
-			reason: formatThinkingStatus(thinkingStatusLabels(this.getConfig(), this.state)),
-		};
+		return this.liveTransitionResult(mode);
 	}
 
 	private liveTransitionResult(mode: ThinkingStepsMode): ThinkingExperimentalApplyResult {
@@ -1228,8 +758,8 @@ export class ThinkingExperimentalController {
 			return { applied: true };
 		}
 		this.restartRequired = true;
-		if (!this.unavailableReason && !this.streamingUnavailableReason) {
-			this.unavailableReason = "Experimental renderer failed during the live transition";
+		if (!this.unavailableReason && !this.inputUnavailableReason) {
+			this.unavailableReason = "Thinking renderer failed during the live transition";
 		}
 		return this.failureResult();
 	}
@@ -1295,17 +825,7 @@ export class ThinkingExperimentalController {
 					}
 					// The predecessor is outside decoration error containment. Its exact exception,
 					// including object identity, remains authoritative to the host.
-					const nativeResult =
-						mode === "streaming"
-							? renderNativeWithHiddenState(instance, {
-									own: true,
-									value: false,
-								})
-							: renderNative();
-					if (mode !== "streaming" && nativeHidden.value === true) {
-						this.declineOwnership(component);
-						return nativeResult;
-					}
+					const nativeResult = renderNativeWithHiddenState(instance, { own: true, value: false });
 					try {
 						const timestamp = messageTimestamp(message);
 						const timing = timestamp === undefined ? undefined : this.timings.get(timestamp);
@@ -1330,15 +850,16 @@ export class ThinkingExperimentalController {
 							incomplete,
 							nativeHidden,
 						);
-						// Tracking can synchronously acquire the first Streaming timer. If that
-						// transaction fails, failActiveStreaming has already restored native UI.
+						// Tracking can synchronously acquire the first timer. If that
+						// transaction fails, failActive has already restored native UI.
 						if (
 							!this.active ||
 							this.activeMode !== mode ||
 							this.displaced ||
 							this.unavailableReason ||
 							this.states.get(component) !== trackedState ||
-							(mode === "streaming" && (this.streamingListenerPoisoned || !this.stopInput))
+							this.inputPoisoned ||
+							!this.stopInput
 						)
 							return nativeResult;
 						if (mode === "streaming" && this.expanded) return nativeResult;
@@ -1346,16 +867,8 @@ export class ThinkingExperimentalController {
 							!replaceThinkingChildren(
 								instance,
 								message,
-								mode,
 								incomplete,
-								(hidden) => this.headerFor(message, incomplete, hidden),
-								() => {
-									const theme = this.context?.ui.theme as unknown as AccentTheme | undefined;
-									if (!theme || typeof theme.fg !== "function")
-										throw new Error("theme unavailable");
-									return theme;
-								},
-								trackedState.structuralCache,
+								this.runView(message, mode, trackedState),
 							)
 						) {
 							this.failShape("Pi's private assistant renderer shape is incompatible");
@@ -1391,15 +904,13 @@ export class ThinkingExperimentalController {
 		nativeHidden: HiddenState,
 	): TrackedState {
 		const previous = this.states.get(component);
-		const structuralCache =
+		const sameMessage =
 			previous &&
 			(previous.timestamp !== undefined
 				? previous.timestamp === messageTimestamp(message)
-				: previous.message === message) &&
-			previous.incomplete === incomplete
-				? previous.structuralCache
-				: new ThinkingRunParseCache();
+				: previous.message === message);
 		const trackedState: TrackedState = {
+			component,
 			message,
 			timestamp: messageTimestamp(message),
 			args: [...args],
@@ -1407,7 +918,7 @@ export class ThinkingExperimentalController {
 			incomplete,
 			nativeHidden,
 			folded: false,
-			structuralCache,
+			looks: sameMessage ? previous.looks : new Map(),
 		};
 		this.states.set(component, trackedState);
 		let reference = this.references.get(component);
@@ -1438,18 +949,80 @@ export class ThinkingExperimentalController {
 		return trackedState;
 	}
 
-	private headerFor(message: AssistantMessage, incomplete: boolean, hidden: boolean): string {
+	private runView(
+		message: AssistantMessage,
+		mode: ThinkingStepsMode,
+		state: TrackedState,
+	): ThinkingRunView {
+		return {
+			mode,
+			header: (run, live, hidden) => this.headerFor(message, run, live, hidden),
+			begin: (runs, live) => this.timeRuns(message, runs, live),
+			look: (run) => {
+				let look = state.looks.get(run);
+				if (!look) {
+					look = new ThinkingLook(
+						(): ThinkingLookView => ({
+							mode: this.activeMode as ThinkingLookMode,
+							icon: this.activeIcon,
+							opened: this.expanded,
+							quiet: this.states.get(state.component)?.nativeHidden.value === true,
+							elapsed: this.elapsed(message, run),
+						}),
+						() => {
+							const theme = this.context?.ui.theme as unknown as ThinkingLookTheme | undefined;
+							if (!theme || typeof theme.fg !== "function") throw new Error("theme unavailable");
+							return theme;
+						},
+					);
+					state.looks.set(run, look);
+				}
+				return look;
+			},
+		};
+	}
+
+	/** Starts and stops the clock of each stretch. Reopened messages were never measured. */
+	private timeRuns(
+		message: AssistantMessage,
+		runs: readonly number[],
+		live: number | undefined,
+	): void {
 		const timestamp = messageTimestamp(message);
 		const timing = timestamp === undefined ? undefined : this.timings.get(timestamp);
+		if (!timing?.startedAt) return;
+		timing.runs ??= new Map();
+		for (const [index, run] of runs.entries()) {
+			const known = timing.runs.get(run);
+			if (run === live) {
+				// The first stretch counts from the start of the message, like Pi's own waiting time.
+				const startedAt = known?.startedAt ?? (index === 0 ? timing.startedAt : this.now());
+				timing.runs.set(run, { startedAt });
+			} else if (known && known.completedAt === undefined) {
+				known.completedAt = timing.completedAt ?? this.now();
+			} else if (!known && runs.length === 1 && timing.completedAt !== undefined) {
+				timing.runs.set(run, { startedAt: timing.startedAt, completedAt: timing.completedAt });
+			}
+		}
+	}
+
+	private elapsed(message: AssistantMessage, run: number): number | undefined {
+		const timestamp = messageTimestamp(message);
+		const timing =
+			timestamp === undefined ? undefined : this.timings.get(timestamp)?.runs?.get(run);
+		return timing && Math.max(0, (timing.completedAt ?? this.now()) - timing.startedAt);
+	}
+
+	private headerFor(
+		message: AssistantMessage,
+		run: number,
+		live: boolean,
+		hidden: boolean,
+	): string {
+		const elapsed = this.elapsed(message, run);
 		const hint = hidden ? `  (${this.toggleKey()} to expand)` : "";
-		if (incomplete) {
-			const duration = timing?.startedAt === undefined ? 0 : this.now() - timing.startedAt;
-			return `Thinking ${formatSeconds(duration)}${hint}`;
-		}
-		if (timing?.startedAt !== undefined && timing.completedAt !== undefined) {
-			return `Thought for ${formatSeconds(timing.completedAt - timing.startedAt)}${hint}`;
-		}
-		return `Thought${hint}`;
+		if (live) return `Thinking ${formatSeconds(elapsed ?? 0)}${hint}`;
+		return `Thought${elapsed === undefined ? "" : ` for ${formatSeconds(elapsed)}`}${hint}`;
 	}
 
 	private toggleKey(): string {
@@ -1457,7 +1030,7 @@ export class ThinkingExperimentalController {
 	}
 
 	private resolveToggleInput(): boolean {
-		if (this.streamingListenerPoisoned) return false;
+		if (this.inputPoisoned) return false;
 		if (this.toggleInput) return true;
 		const action = "app.thinking.toggle";
 		if (!this.getHostKeybindings) {
@@ -1534,15 +1107,13 @@ export class ThinkingExperimentalController {
 	}
 
 	private failToggleCapability(reason: string): false {
-		this.poisonStreamingListener(reason);
+		this.poisonInput(reason);
 		return false;
 	}
 
-	private poisonStreamingListener(
-		reason = "Pi's terminal input listener cleanup is unavailable",
-	): void {
-		this.streamingListenerPoisoned = true;
-		this.streamingUnavailableReason = reason;
+	private poisonInput(reason = "Pi's terminal input listener cleanup is unavailable"): void {
+		this.inputPoisoned = true;
+		this.inputUnavailableReason = reason;
 		this.toggleInput = undefined;
 	}
 
@@ -1552,16 +1123,16 @@ export class ThinkingExperimentalController {
 			stopInput();
 			return true;
 		} catch {
-			this.poisonStreamingListener();
+			this.poisonInput();
 			return false;
 		}
 	}
 
-	private failActiveStreaming(reason: string): void {
+	private failActive(reason: string): void {
 		// Invalidate first so a retained or currently executing callback can never act again.
 		this.resourceToken += 1;
-		this.releaseStreamingResources();
-		this.poisonStreamingListener(reason);
+		this.releaseResources();
+		this.poisonInput(reason);
 		this.active = false;
 		this.activeMode = undefined;
 		this.restartRequired = true;
@@ -1570,19 +1141,19 @@ export class ThinkingExperimentalController {
 		this.clearLiveState();
 	}
 
-	private acquireStreamingResources(): { applied: boolean; reason?: string } {
+	private acquireResources(): { applied: boolean; reason?: string } {
 		if (this.stopInput || this.interval) {
-			return { applied: false, reason: "Experimental input resources are already owned" };
+			return { applied: false, reason: "Thinking input resources are already owned" };
 		}
-		if (this.streamingListenerPoisoned) {
+		if (this.inputPoisoned) {
 			return {
 				applied: false,
 				reason:
-					this.streamingUnavailableReason ?? "Pi's terminal input listener cleanup is unavailable",
+					this.inputUnavailableReason ?? "Pi's terminal input listener cleanup is unavailable",
 			};
 		}
 		if (!this.context || !this.toggleInput) {
-			return { applied: false, reason: "Experimental input handling is unavailable" };
+			return { applied: false, reason: "Thinking input handling is unavailable" };
 		}
 		const token = ++this.resourceToken;
 		let stopInput: unknown;
@@ -1592,7 +1163,6 @@ export class ThinkingExperimentalController {
 					this.disposed ||
 					token !== this.resourceToken ||
 					!this.active ||
-					this.activeMode !== "streaming" ||
 					this.checkDisplacement()
 				)
 					return;
@@ -1608,12 +1178,14 @@ export class ThinkingExperimentalController {
 						matches = parsed !== undefined && input.keys.includes(parsed);
 					}
 				} catch {
-					this.failActiveStreaming("Pi's thinking-toggle matcher failed at runtime");
+					this.failActive("Pi's thinking-toggle matcher failed at runtime");
 					return;
 				}
 				if (!matches) return;
 				if (!isKeyRelease(data)) {
 					this.expanded = !this.expanded;
+					for (const [, state] of this.trackedEntries())
+						for (const look of state.looks.values()) look.flipped = false;
 					this.rerenderTracked();
 				}
 				return { consume: true };
@@ -1622,34 +1194,34 @@ export class ThinkingExperimentalController {
 			// Registration may retain the callback before throwing. Invalidate it and never
 			// attempt another registration in this session because ownership is unknowable.
 			this.resourceToken += 1;
-			this.poisonStreamingListener("Pi's terminal input listener registration is unavailable");
-			return { applied: false, reason: this.streamingUnavailableReason };
+			this.poisonInput("Pi's terminal input listener registration is unavailable");
+			return { applied: false, reason: this.inputUnavailableReason };
 		}
 		if (typeof stopInput !== "function") {
 			// The host may have retained the callback without giving us a release mechanism.
-			// Poison Streaming for this session and leave that callback permanently inert.
+			// Give the key up for this session and leave that callback permanently inert.
 			this.resourceToken += 1;
-			this.poisonStreamingListener();
-			return { applied: false, reason: this.streamingUnavailableReason };
+			this.poisonInput();
+			return { applied: false, reason: this.inputUnavailableReason };
 		}
 		const releaseInput = stopInput as () => void;
 		let interval: ReturnType<typeof setInterval> | undefined;
 		try {
-			if (this.activeEntries().length > 0) interval = this.createStreamingTimer(token);
+			if (this.activeEntries().length > 0) interval = this.createTimer(token);
 		} catch {
 			// Registration succeeded but the acquisition transaction did not. Invalidate the
-			// candidate callback before cleanup and poison Streaming even when cleanup succeeds.
+			// candidate callback before cleanup and give the key up even when cleanup succeeds.
 			this.resourceToken += 1;
 			this.cleanupInput(releaseInput);
-			this.poisonStreamingListener("Pi's thinking timer is unavailable");
-			return { applied: false, reason: this.streamingUnavailableReason };
+			this.poisonInput("Pi's thinking timer is unavailable");
+			return { applied: false, reason: this.inputUnavailableReason };
 		}
 		this.stopInput = releaseInput;
 		this.interval = interval;
 		return { applied: true };
 	}
 
-	private createStreamingTimer(resourceToken = this.resourceToken): ReturnType<typeof setInterval> {
+	private createTimer(resourceToken = this.resourceToken): ReturnType<typeof setInterval> {
 		const timerToken = ++this.timerToken;
 		return setInterval(() => {
 			// Timer/resource release invalidates callbacks before attempting host cleanup.
@@ -1659,8 +1231,7 @@ export class ThinkingExperimentalController {
 				this.disposed ||
 				resourceToken !== this.resourceToken ||
 				timerToken !== this.timerToken ||
-				!this.active ||
-				this.activeMode !== "streaming"
+				!this.active
 			)
 				return;
 			if (this.checkDisplacement()) return;
@@ -1669,7 +1240,7 @@ export class ThinkingExperimentalController {
 		}, 1000);
 	}
 
-	private releaseStreamingResources(): boolean {
+	private releaseResources(): boolean {
 		this.resourceToken += 1;
 		const timerCleanupSucceeded = this.stopTimer();
 		const stopInput = this.stopInput;
@@ -1798,15 +1369,10 @@ export class ThinkingExperimentalController {
 				try {
 					const mode = this.activeMode;
 					if (!mode) continue;
-					if (mode === "streaming") {
-						renderWithHiddenState(instance, state.predecessor, state.args, {
-							own: true,
-							value: false,
-						});
-					} else {
-						renderWithHiddenState(instance, state.predecessor, state.args, state.nativeHidden);
-						if (state.nativeHidden.value === true) continue;
-					}
+					renderWithHiddenState(instance, state.predecessor, state.args, {
+						own: true,
+						value: false,
+					});
 					state.folded = false;
 					if (
 						this.active &&
@@ -1817,16 +1383,8 @@ export class ThinkingExperimentalController {
 							!replaceThinkingChildren(
 								instance,
 								state.message,
-								mode,
 								state.incomplete,
-								(hidden) => this.headerFor(state.message, state.incomplete, hidden),
-								() => {
-									const theme = this.context?.ui.theme as unknown as AccentTheme | undefined;
-									if (!theme || typeof theme.fg !== "function")
-										throw new Error("theme unavailable");
-									return theme;
-								},
-								state.structuralCache,
+								this.runView(state.message, mode, state),
 							)
 						) {
 							this.failShape("Pi's private assistant renderer shape is incompatible");
@@ -1863,21 +1421,24 @@ export class ThinkingExperimentalController {
 	private refreshActiveHeaders(): void {
 		// Elapsed headers are evaluated at render time. Rebuilding native children here
 		// would discard their Markdown/layout caches even though no content changed.
-		this.lastTimerWork = this.expanded
-			? 0
-			: this.activeEntries().filter(([component, state]) => {
-					try {
-						return (
-							state.folded &&
-							writableOwnChildren(component as PatchableAssistant)?.children.some(
-								(child) => unwrapMouseRegion(child) instanceof FoldedThinkingSection,
-							)
-						);
-					} catch {
-						// Foreign/stale children are not ours to repair on an elapsed-only tick.
-						return false;
-					}
-				}).length;
+		// Opened Streaming is Pi's own text, without a clock.
+		this.lastTimerWork =
+			this.expanded && this.activeMode === "streaming"
+				? 0
+				: this.activeEntries().filter(([component, state]) => {
+						try {
+							return (
+								state.folded &&
+								writableOwnChildren(component as PatchableAssistant)?.children.some((child) => {
+									const shown = unwrapMouseRegion(child);
+									return shown instanceof FoldedThinkingSection || shown instanceof ThinkingLook;
+								})
+							);
+						} catch {
+							// Foreign/stale children are not ours to repair on an elapsed-only tick.
+							return false;
+						}
+					}).length;
 		if (this.lastTimerWork > 0) this.requestHostRender();
 	}
 
@@ -1886,7 +1447,7 @@ export class ThinkingExperimentalController {
 	}
 
 	private reconcileTimer(): void {
-		if (!this.active || this.activeMode !== "streaming" || !this.stopInput) {
+		if (!this.active || !this.stopInput) {
 			this.stopTimer();
 			return;
 		}
@@ -1894,11 +1455,11 @@ export class ThinkingExperimentalController {
 			this.stopTimer();
 			return;
 		}
-		if (!this.interval && !this.streamingListenerPoisoned) {
+		if (!this.interval && !this.inputPoisoned) {
 			try {
-				this.interval = this.createStreamingTimer();
+				this.interval = this.createTimer();
 			} catch {
-				this.failActiveStreaming("Pi's thinking timer is unavailable");
+				this.failActive("Pi's thinking timer is unavailable");
 			}
 		}
 	}
@@ -1912,9 +1473,9 @@ export class ThinkingExperimentalController {
 			this.interval = undefined;
 			return true;
 		} catch {
-			// Keep the exact handle so shutdown or another release can retry it. Streaming
-			// remains poisoned, preventing any replacement timer/listener acquisition.
-			this.poisonStreamingListener("Pi's thinking timer cleanup is unavailable");
+			// Keep the exact handle so shutdown or another release can retry it. The key
+			// stays given up, preventing any replacement timer/listener acquisition.
+			this.poisonInput("Pi's thinking timer cleanup is unavailable");
 			return false;
 		}
 	}
@@ -1937,7 +1498,7 @@ export class ThinkingExperimentalController {
 				// Restore every component synchronously before relinquishing input/timer ownership.
 				this.rerenderTracked(true);
 				this.clearTrackedSnapshots();
-				this.releaseStreamingResources();
+				this.releaseResources();
 			}
 		}
 		return this.displaced;
@@ -1948,7 +1509,7 @@ export class ThinkingExperimentalController {
 		this.active = false;
 		this.activeMode = undefined;
 		this.restartRequired = true;
-		this.releaseStreamingResources();
+		this.releaseResources();
 		if (this.rerendering) {
 			this.shapeFailureDuringRerender = reason;
 			return;
@@ -1974,14 +1535,14 @@ export class ThinkingExperimentalController {
 		this.active = false;
 		this.activeMode = undefined;
 		this.expanded = false;
-		const streamingCleanupSucceeded = this.releaseStreamingResources();
+		const cleanupSucceeded = this.releaseResources();
 		this.rerenderTracked(true);
 		// Cached host components stay native until Pi next rebuilds/updates them. Dropping
 		// snapshots is intentional: reactivation must never replay pre-disable content.
 		this.clearTrackedSnapshots();
 		this.clearLiveState();
 		this.toggleInput = undefined;
-		if (streamingCleanupSucceeded) return { applied: true };
+		if (cleanupSucceeded) return { applied: true };
 		return {
 			applied: true,
 			reason: formatThinkingStatus(thinkingStatusLabels(this.getConfig(), this.state)),
@@ -2025,7 +1586,10 @@ export class ThinkingExperimentalController {
 		if (timestamp === undefined) return;
 		const timing = this.timings.get(timestamp);
 		if (timing?.completedAt === undefined) return;
-		this.setTiming(timestamp, { startedAt: timing.startedAt ?? this.now() });
+		this.setTiming(timestamp, {
+			startedAt: timing.startedAt ?? this.now(),
+			...(timing.runs ? { runs: timing.runs } : {}),
+		});
 		const reopenedEntries = this.trackedEntries().filter(([, state]) => {
 			if (messageTimestamp(state.message) !== timestamp) return false;
 			state.incomplete = true;
@@ -2052,7 +1616,6 @@ export class ThinkingExperimentalController {
 		const completedEntries = this.activeEntries().filter(([, state]) => {
 			if (messageTimestamp(state.message) !== timestamp) return false;
 			state.incomplete = false;
-			state.structuralCache.clear();
 			return true;
 		});
 		for (const [component] of completedEntries) {
@@ -2080,7 +1643,7 @@ export class ThinkingExperimentalController {
 	shutdown(): void {
 		this.disposed = true;
 		this.deactivate();
-		this.startup = { enabled: false, mode: "tree" };
+		this.startup = { enabled: false, mode: "steps", icon: "none" };
 		this.restartRequired = false;
 		this.patchRegistration?.();
 		this.patchRegistration = undefined;

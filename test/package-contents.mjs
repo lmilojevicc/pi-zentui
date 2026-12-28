@@ -20,7 +20,8 @@ for (const required of [
 	"docs/tool-display.md",
 	"docs/tool-display-attribution.md",
 	"extensions/zentui/tool-display/controller.ts",
-	"extensions/zentui/thinking-steps.ts",
+	"extensions/zentui/thinking-looks.ts",
+	"extensions/zentui/thinking-text.ts",
 	"extensions/zentui/thinking-experimental.ts",
 	"extensions/zentui/thinking-status.ts",
 ]) {
@@ -32,8 +33,10 @@ for (const required of [
 
 const renderer = readFileSync("extensions/zentui/thinking-experimental.ts", "utf8");
 assert.match(renderer, /Copyright \(c\) 2026 Zach Yuen/);
-assert.match(renderer, /Copyright \(c\) 2026 Marc Mironescu \/ FluxGear/);
-assert.equal((renderer.match(/Permission is hereby granted, free of charge/g) ?? []).length, 2);
+assert.match(renderer, /Permission is hereby granted, free of charge/);
+const looks = readFileSync("extensions/zentui/thinking-looks.ts", "utf8");
+assert.match(looks, /Copyright \(c\) 2026 Marc Mironescu \/ FluxGear/);
+assert.match(looks, /Permission is hereby granted, free of charge/);
 
 console.log(`Package and license assertions passed (${files.length} files total)`);
 

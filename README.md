@@ -18,24 +18,24 @@ Zentui lets you shape Pi’s interface one component at a time. Customize your e
 
 - **Editor** — Opencode, Opencode copy-friendly, Accent Rail, and Minimalist input treatments
 - **User messages** — framed, framed copy-friendly, compact, and labeled transcript messages
-- **Thinking (Experimental)** — optional Rail, Tree, or Streaming private thinking renderers, without owning the Working line
+- **Thinking** — optional Calm tail, Steps, Rail, or Streaming private thinking renderers, without owning the Working line
 - **Working line** — optional ownership of Pi's complete in-progress row and settled turn summary
-- **Tool display** — opt-in compact native tool calls/results and adaptive diffs ([reference](./docs/tool-display.md))
+- **Tool display** — opt-in looks for tool calls and their output, with side-by-side diffs ([reference](./docs/tool-display.md))
 - **Footer** — Pi's native Footer, a Starship-style statusline, or Hidden (only allowed extension statuses)
 
-Editor, User messages, Thinking (Experimental), Working line, Tool display, and selector borders have independent `enabled` fields. Footer uses one `style`: `native`, `starship`, or `hidden`. Use `/zentui` to configure each component without coupling it to the others.
+Editor, User messages, Thinking, Working line, Tool display, and selector borders have independent `enabled` fields. Footer uses one `style`: `native`, `starship`, or `hidden`. Use `/zentui` to configure each component without coupling it to the others.
 
 ## Highlights
 
-| Surface                 | Default               | Available treatments                                                       |
-| ----------------------- | --------------------- | -------------------------------------------------------------------------- |
-| Editor                  | `opencode`            | Opencode, copy-friendly, Accent Rail, Minimalist                           |
-| User messages           | `framed`              | Framed, copy-friendly, Compact, Labeled                                    |
-| Thinking (Experimental) | disabled (`tree`)     | Rail, Tree, Streaming                                                      |
-| Working line            | disabled              | Five spinner presets, live tool/time/thinking/token segments, turn summary |
-| Tool display            | disabled (`opencode`) | Native, Opencode, Balanced, Verbose                                        |
-| Footer                  | `starship`            | Native, Starship, Hidden                                                   |
-| Selector borders        | `zentui`              | Independent enablement and color source                                    |
+| Surface          | Default             | Available treatments                                                       |
+| ---------------- | ------------------- | -------------------------------------------------------------------------- |
+| Editor           | `opencode`          | Opencode, copy-friendly, Accent Rail, Minimalist                           |
+| User messages    | `framed`            | Framed, copy-friendly, Compact, Labeled                                    |
+| Thinking         | disabled (`steps`)  | Calm tail, Steps, Rail, Streaming                                          |
+| Working line     | disabled            | Five spinner presets, live tool/time/thinking/token segments, turn summary |
+| Tool display     | disabled (`blocks`) | Cards, Blocks, Tidy                                                        |
+| Footer           | `starship`          | Native, Starship, Hidden                                                   |
+| Selector borders | `zentui`            | Independent enablement and color source                                    |
 
 The Starship Footer shows directory, Git, runtime, context, tokens, and cost. Optional segments include model/provider, package version, session duration, `user@host`, time, OS, Git commit, Git metrics, and third-party extension statuses. The layout is segment-driven by default and supports a complete Starship-style format template.
 
@@ -83,29 +83,53 @@ Zentui detects a broad set of runtime and language modules, preserves Nerd Font 
 
 ### Tool display
 
-<h4 align="center"><code>MCP call — collapsed</code></h4>
+**`cards`**
 
-![Zentui MCP tool call collapsed, showing the bracketed arguments and Pi's expand hint.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-mcp-collapsed.png)
+```text
+╶─ ✓ read src/session.ts:1-40 ────────────────────────────── 40 lines ─╴
+╶─ ✓ grep resume in src ──────────────────────── 2 matches in 2 files ─╴
+╭─ $ npm test -- session ─────────────────────────────────────── 2.1s ─╮
+│  ✓ test/session.test.ts (14 tests)                                   │
+│                                                                      │
+│  Tests  14 passed (14)                                               │
+╰──────────────────────────────────────────────────────────────────────╯
+╭─ github/list_issues state=open ──────────────────────────── 2 items ─╮
+│ number 12  title Resume old sessions                                 │
+│ number 9  title Faster start                                         │
+╰──────────────────────────────────────────────────────────────────────╯
+```
 
-<h4 align="center"><code>MCP call — expanded</code></h4>
+**`blocks` (default; the lines with a bar sit on a filled background)**
 
-![The same Zentui MCP call expanded with Ctrl+O, showing output: followed by each returned result line.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-mcp-expanded.png)
+```text
+┃ Read src/session.ts:1-40 · 40 lines
+┃ Grep resume in src · 2 matches in 2 files
+┃
+┃ $ npm test -- session
+┃
+┃  ✓ test/session.test.ts (14 tests)
+┃
+┃  Tests  14 passed (14)
+┃
+┃ github/list_issues state=open · 2 items
+```
 
-<h4 align="center"><code>read</code></h4>
+**`tidy`, with the command opened**
 
-![Zentui read result with preview lines under the call.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-read.png)
+```text
+ ✓ read src/session.ts:1-40  40 lines
+ ✓ grep resume in src  2 matches in 2 files
+─ ✓ bash ──────────────────────────────────────────────────────── 2.1s ─
+ npm test -- session
+ ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+  ✓ test/session.test.ts (14 tests)
 
-<h4 align="center"><code>write</code></h4>
+  Tests  14 passed (14)
+────────────────────────────────────────────────────────────────────────
+ ✓ github/list_issues state=open  2 items
+```
 
-![Zentui write showing the written content as an addition-only grid under a neutral written header.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-write.png)
-
-<h4 align="center"><code>diff</code></h4>
-
-![Zentui edit showing a split old/new diff with change bars.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-diff.png)
-
-<h4 align="center"><code>search and Bash</code></h4>
-
-![Zentui grep results separated from the call by a blank row, followed by a collapsed Bash command with streamed output.](https://raw.githubusercontent.com/lmilojevicc/pi-zentui/main/assets/screenshots/tool-display-search.png)
+Saved setups from 0.36 move to these presets by themselves. See [Tool display](./docs/tool-display.md#coming-from-036).
 
 ## Install
 
@@ -137,7 +161,7 @@ On OMP, Zentui provides the **Editor** and the **Footer**, independently of each
 
 ## Configure
 
-Run `/zentui` inside Pi to configure Appearance, Editor, User messages, Thinking (Experimental), Working line, Tool display, Footer, and Extension statuses. With Starship selected, Footer contains **Segments →** and **Git →** child pages. Use `Tab` and `Shift+Tab` to switch sections; compact help follows your configured selection keys. Every section has a direct route (for example, `/zentui footer`). `/zentui segments` and `/zentui git` open Footer child pages when Starship is active; under Native or Hidden they open Footer with a requires-Starship explanation. `/zentui extensions` always opens independent default/per-key status visibility, without changing Footer style or other keys' saved Starship placement/color preferences. Per-key Off hides that status in every Footer style, including Starship, and clears the key's placement in the current mode only, leaving other modes' saved placements untouched. The configured cancel key returns from a child to Footer; at the top level it closes settings. Extension statuses are published keyed Footer statuses, not extension management or Working line integrations. Inactive options retain their saved preferences. Most changes apply live. Active Streaming can switch live to Rail or Tree, and Rail and Tree can switch live between each other. Entering Streaming from a structural mode, first enable, and re-enable after a live disable require restarting Pi. Configuration is saved to:
+Run `/zentui` inside Pi to configure Appearance, Editor, User messages, Thinking, Working line, Tool display, Footer, and Extension statuses. With Starship selected, Footer contains **Segments →** and **Git →** child pages. Use `Tab` and `Shift+Tab` to switch sections; compact help follows your configured selection keys. Every section has a direct route (for example, `/zentui footer`). `/zentui segments` and `/zentui git` open Footer child pages when Starship is active; under Native or Hidden they open Footer with a requires-Starship explanation. `/zentui extensions` always opens independent default/per-key status visibility, without changing Footer style or other keys' saved Starship placement/color preferences. Per-key Off hides that status in every Footer style, including Starship, and clears the key's placement in the current mode only, leaving other modes' saved placements untouched. The configured cancel key returns from a child to Footer; at the top level it closes settings. Extension statuses are published keyed Footer statuses, not extension management or Working line integrations. Inactive options retain their saved preferences. Most changes apply live. Thinking needs a restart when it is turned on; its styles and icons then change live. Configuration is saved to:
 
 ```text
 ~/.pi/agent/zentui.json
@@ -160,7 +184,7 @@ The displayed preset is derived from your current selections: individual changes
 
 ### Minimal overrides
 
-Installation enables Opencode Editor, Framed User messages, Zentui selector borders, and Starship Footer. Working line and Thinking (Experimental) remain disabled. Missing fields retain those defaults; there is no automatic migration. Auto icons use Nerd glyphs for iTerm2, WezTerm, Ghostty, Kitty, and Alacritty environment signals, and otherwise fall back to ASCII. Set `ZENTUI_NERD_FONTS=1` or `0` to override Auto. These environment heuristics cannot detect whether a Nerd Font is installed or configured; explicit `nerd` and `ascii` modes always win. ASCII changes icons, not the entire UI.
+Installation enables Opencode Editor, Framed User messages, Zentui selector borders, and Starship Footer. Working line and Thinking remain disabled. Missing fields retain those defaults; there is no automatic migration. Auto icons use Nerd glyphs for iTerm2, WezTerm, Ghostty, Kitty, and Alacritty environment signals, and otherwise fall back to ASCII. Set `ZENTUI_NERD_FONTS=1` or `0` to override Auto. These environment heuristics cannot detect whether a Nerd Font is installed or configured; explicit `nerd` and `ascii` modes always win. ASCII changes icons, not the entire UI.
 
 Change only what you need. For example, this changes only the Editor's accent:
 
@@ -221,11 +245,14 @@ Useful shortcuts:
 /zentui format clear
 ```
 
-**Thinking (Experimental)** uses one private `AssistantMessageComponent` renderer for Rail, Tree, and Streaming, tested on the minimum supported Pi and the newest one in the lockfile. It is disabled by default and may break after Pi updates. Zentui installs an enabled startup mode before transcript restoration. A healthy installed controller lets active Streaming switch live to Rail or Tree, and lets Rail and Tree switch live between each other, without reinstalling its patch. Entering Streaming from Rail or Tree saves the choice but keeps the active structural mode until restart. Disabling live restores native thinking and releases Streaming resources. First enable and re-enable after a live disable are also restart-gated. Mode changes while disabled only preconfigure the next enable. Startup failures, missing constructors, incompatible private child layouts, parser limits, theme/render/width errors, and displaced patch ownership fail open to complete native thinking. If cleanup throws while leaving Streaming, disabling still restores native thinking and a structural selection still becomes active; the successful change warns that Streaming is unavailable for the rest of the session.
+**Thinking** draws Pi's thinking in one of four styles. It is disabled by default, and turning it on needs a restart; styles and icons then change live.
 
-Rail shows every parsed label in each native contiguous thinking run (`│ Label`, with only the open final phase shown as `│ • Label`). Tree independently shows the latest five labels in each run (`├─ · Label`, settled `└─ · Label`, open `└─ • Label`); it never aggregates across intervening text or tool blocks. Rail and Tree follow Pi's thinking visibility. Complete strict SGR styling is stripped before parsing; every other terminal control and unsafe or unstructured content keeps the complete run native. Labels are rendered by fresh host-shaped Pi Markdown instances before cropping, so emphasis, code, links, HTML, LaTeX, custom transforms, and native `thinkingText` styling remain host-controlled. Every label occupies one terminal row: ANSI/OSC/grapheme-aware cropping adds `…` only when needed. Native horizontal padding stays external. Connectors are styled directly with the current theme's `accent` callback on every render, so custom themes control them independently. Hidden native thinking remains hidden and keeps Pi's native hidden label.
+- **Calm tail** keeps the current heading, the time and the last three rows.
+- **Steps** lists the headings as a tree.
+- **Rail** is Calm tail beside a rail with a moving light.
+- **Streaming** keeps Pi's own last five rows.
 
-Streaming retains Pi's host-rendered final five rows under `Thinking 7.1s`, folds completed reasoning under `Thought` or current-session `Thought for 12.3s`, and owns the configured thinking-toggle binding (Ctrl+T by default) only when started in Streaming. Its input listener and timer are acquired only for an enabled Streaming session start; startup acquisition failure uses native thinking and marks Streaming unavailable. Restored completions cannot recover a duration because Pi does not persist the thinking-end timestamp. Expand/refold and lifecycle tracking are bounded to 256 retained assistant components; evicted entries are first restored natively. All modes restore/dispose on shutdown. Thinking (Experimental) never writes the Working line and does not change its existing **Thinking time** option, working text, Footer, Editor, statuses, or model behavior.
+Finished thinking folds to one row, such as `Thought for 12s · Checking the config`. Pi's thinking key (Ctrl+T by default) opens every stretch, and a click opens a single one in Calm tail, Steps and Rail. The component decorates a private Pi renderer, tested on the minimum supported Pi and the newest one in the lockfile. It may break after Pi updates, and then native thinking shows. It never changes the Working line, Footer or Editor. See the [configuration reference](./docs/configuration.md#thinking).
 
 Pi also provides a native fullscreen TUI with a sticky editor and Footer. Both tested versions are covered by a fullscreen live-transition PTY smoke in addition to the standard matrix. Zentui does not enable fullscreen automatically; select it from Pi's `/settings`, set `"tuiMode": "fullscreen"` in Pi settings, or launch Pi with `--tui-mode fullscreen`.
 
@@ -288,10 +315,12 @@ See [CONTRIBUTING.md](https://github.com/lmilojevicc/pi-zentui/blob/main/CONTRIB
 - [Opencode](https://github.com/anomalyco/opencode) — inspiration for the Opencode editor treatment
 - [Oh My Pi (`omp`)](https://github.com/can1357/oh-my-pi) by [Can Bölük](https://github.com/can1357) — visual inspiration for the filled, single-left-rail Accent Rail editor
 - [Pi Custom Input](https://github.com/VinhLe1410/pi-custom-input) by [Vinh Le](https://github.com/VinhLe1410) — visual inspiration for Minimalist's framed, border-embedded session, model, context, Git, and path metadata
-- [Pi Thinking Steps](https://github.com/crustyhacker/pi-thinking-steps) by Marc Mironescu / FluxGear — structural-step parsing and the Rail/Tree visual language; adapted in Thinking (Experimental) under the MIT License
-- [Pi Thinking Fold](https://github.com/99percentpeople/pi-extensions/tree/master/extensions/thinking-fold) by [Zach Yuen](https://github.com/99percentpeople) — native rendered-row folding, timing, expand/refold behavior, and fail-open compatibility patterns; adapted in Thinking (Experimental) under the MIT License
+- [Pi Tidy](https://github.com/Andy8647/pi-tidy) by [Andy8647](https://github.com/Andy8647) — visual inspiration for the Tidy tool preset; Oh My Pi inspired Cards and Opencode inspired Blocks
+- [Pi Thinking Steps](https://github.com/crustyhacker/pi-thinking-steps) by Marc Mironescu / FluxGear — the title and branches of Steps in Thinking, adapted under the MIT License
+- Grok Build by xAI — visual inspiration for Rail in Thinking
+- [Pi Thinking Fold](https://github.com/99percentpeople/pi-extensions/tree/master/extensions/thinking-fold) by [Zach Yuen](https://github.com/99percentpeople) — native rendered-row folding, timing, expand/refold behavior, and fail-open compatibility patterns; adapted in Thinking under the MIT License
 
-Most Zentui implementations are independent; these credits acknowledge product and visual inspiration. Thinking (Experimental) also adapts MIT-licensed implementation work from Pi Thinking Steps and Pi Thinking Fold. Their complete copyright and permission notices are retained in the packaged [`thinking-experimental.ts`](./extensions/zentui/thinking-experimental.ts) source.
+Most Zentui implementations are independent; these credits acknowledge product and visual inspiration. Thinking also adapts MIT-licensed implementation work from Pi Thinking Steps and Pi Thinking Fold. Their complete copyright and permission notices are retained in the packaged [`thinking-looks.ts`](./extensions/zentui/thinking-looks.ts) and [`thinking-experimental.ts`](./extensions/zentui/thinking-experimental.ts) sources.
 
 ## License
 

@@ -1,43 +1,66 @@
 import {
-	BASH_OUTPUT_MODES,
 	BASH_SYNTAX_MODES,
 	BUILTIN_TOOL_NAMES,
 	DEFAULT_TOOL_DISPLAY_CONFIG,
 	DIFF_INDICATOR_MODES,
 	DIFF_VIEW_MODES,
 	isBuiltinToolName,
+	looksForKind,
 	MAX_COMPATIBLE_TOOL_SOURCE_LENGTH,
 	MAX_COMPATIBLE_TOOL_SOURCES,
-	READ_OUTPUT_MODES,
-	SEARCH_OUTPUT_MODES,
-	TOOL_DISPLAY_STYLES,
+	RUNNING_ICONS,
+	STATUS_ICON_SETS,
+	TOOL_DISPLAY_PRESETS,
+	TOOL_KINDS,
 	type ToolDisplayConfig,
 	type ToolDisplayPreset,
+	type ToolKind,
+	type ToolLook,
 } from "./types.ts";
 
-export function toolDisplayPresetPatch(
-	style: ToolDisplayPreset,
-): Pick<
-	ToolDisplayConfig,
-	| "style"
-	| "readOutputMode"
-	| "searchOutputMode"
-	| "mcpOutputMode"
-	| "bashOutputMode"
-	| "previewLines"
-	| "bashCollapsedLines"
-> {
-	return {
-		style,
-		readOutputMode: style === "opencode" ? "hidden" : style === "balanced" ? "summary" : "preview",
-		searchOutputMode: style === "opencode" ? "hidden" : style === "balanced" ? "count" : "preview",
-		mcpOutputMode: style === "opencode" ? "hidden" : style === "balanced" ? "summary" : "preview",
-		bashOutputMode:
-			style === "opencode" ? "opencode" : style === "balanced" ? "summary" : "preview",
-		previewLines: style === "verbose" ? 12 : 8,
-		bashCollapsedLines: style === "verbose" ? 20 : 10,
-	};
+const PRESET_LOOKS: Record<ToolDisplayPreset, Record<ToolKind, ToolLook>> = {
+	cards: {
+		commands: "card",
+		edits: "card",
+		reads: "card",
+		mcp: "card",
+		codemode: "card",
+		other: "card",
+	},
+	blocks: {
+		commands: "block",
+		edits: "block",
+		reads: "block",
+		mcp: "block",
+		codemode: "block",
+		other: "block",
+	},
+	tidy: {
+		commands: "tidy",
+		edits: "tidy",
+		reads: "tidy",
+		mcp: "tidy",
+		codemode: "block",
+		other: "tidy",
+	},
+};
+/** Presets up to 0.36, and the one that took over from each. */
+const FORMER_PRESETS: Record<string, ToolDisplayPreset | undefined> = {
+	opencode: "blocks",
+	balanced: "cards",
+	verbose: "cards",
+};
+/** The look the preset alone gives a kind of tool. */
+export function presetLook(style: ToolDisplayPreset, kind: ToolKind): ToolLook {
+	return PRESET_LOOKS[style][kind];
 }
+export function lookForKind(
+	config: Pick<ToolDisplayConfig, "style" | "looks">,
+	kind: ToolKind,
+): ToolLook {
+	return config.looks[kind] ?? presetLook(config.style, kind);
+}
+
 export function record(value: unknown): Record<string, unknown> {
 	return value && typeof value === "object" && !Array.isArray(value)
 		? (value as Record<string, unknown>)
@@ -73,44 +96,41 @@ function compatibleSources(value: unknown): string[] {
 export function normalizeToolDisplayConfig(value: unknown): ToolDisplayConfig {
 	const raw = record(value);
 	const d = DEFAULT_TOOL_DISPLAY_CONFIG;
-	const style = choice(raw.style, TOOL_DISPLAY_STYLES, d.style);
-	const modes = style === "native" ? d : toolDisplayPresetPatch(style);
 	const owned = record(raw.registerToolOverrides);
-	const overrides = record(raw.builtinRendererOverrides);
 	const compatible = record(raw.compatibleToolSources);
 	const config: ToolDisplayConfig = {
-		enabled: raw.enabled === true,
-		style,
+		// Up to 0.36 "native" meant drawing nothing while switched on.
+		enabled: raw.enabled === true && raw.style !== "native",
+		style: choice(FORMER_PRESETS[String(raw.style)] ?? raw.style, TOOL_DISPLAY_PRESETS, d.style),
+		looks: {},
 		registerToolOverrides: { ...d.registerToolOverrides },
-		builtinRendererOverrides: {},
 		compatibleToolSources: {},
 		customToolOverrides: {},
-		readOutputMode: choice(raw.readOutputMode, READ_OUTPUT_MODES, modes.readOutputMode),
-		searchOutputMode: choice(raw.searchOutputMode, SEARCH_OUTPUT_MODES, modes.searchOutputMode),
-		mcpOutputMode: choice(raw.mcpOutputMode, READ_OUTPUT_MODES, modes.mcpOutputMode),
-		bashOutputMode: choice(raw.bashOutputMode, BASH_OUTPUT_MODES, modes.bashOutputMode),
 		// Unknown values fall back to semantic; presets never change this choice.
 		bashSyntax: choice(raw.bashSyntax, BASH_SYNTAX_MODES, "semantic"),
+		statusIcons: choice(raw.statusIcons, STATUS_ICON_SETS, d.statusIcons),
+		runningIcon: choice(raw.runningIcon, RUNNING_ICONS, d.runningIcon),
 		bashCommandPreviewLines: integer(raw.bashCommandPreviewLines, d.bashCommandPreviewLines, 0, 80),
-		previewLines: integer(raw.previewLines, modes.previewLines, 1, 80),
+		previewLines: integer(raw.previewLines, d.previewLines, 1, 80),
 		expandedPreviewMaxLines: integer(
 			raw.expandedPreviewMaxLines,
 			d.expandedPreviewMaxLines,
 			0,
 			20_000,
 		),
-		bashCollapsedLines: integer(raw.bashCollapsedLines, modes.bashCollapsedLines, 0, 80),
+		bashCollapsedLines: integer(raw.bashCollapsedLines, d.bashCollapsedLines, 0, 80),
 		diffViewMode: choice(raw.diffViewMode, DIFF_VIEW_MODES, d.diffViewMode),
 		diffIndicatorMode: choice(raw.diffIndicatorMode, DIFF_INDICATOR_MODES, d.diffIndicatorMode),
 		diffSplitMinWidth: integer(raw.diffSplitMinWidth, d.diffSplitMinWidth, 70, 240),
 		diffCollapsedLines: integer(raw.diffCollapsedLines, d.diffCollapsedLines, 4, 240),
 		diffWordWrap: typeof raw.diffWordWrap === "boolean" ? raw.diffWordWrap : d.diffWordWrap,
-		showTruncationHints: raw.showTruncationHints === true,
 	};
+	const looks = record(raw.looks);
+	for (const kind of TOOL_KINDS)
+		if (looksForKind(kind).includes(looks[kind] as ToolLook))
+			config.looks[kind] = looks[kind] as ToolLook;
 	for (const name of BUILTIN_TOOL_NAMES) {
 		if (typeof owned[name] === "boolean") config.registerToolOverrides[name] = owned[name];
-		if (typeof overrides[name] === "boolean")
-			config.builtinRendererOverrides[name] = overrides[name];
 		const sources = compatibleSources(compatible[name]);
 		if (sources.length > 0) config.compatibleToolSources[name] = sources;
 	}
@@ -127,8 +147,6 @@ export function normalizeToolDisplayConfig(value: unknown): ToolDisplayConfig {
 		const entry = record(value);
 		config.customToolOverrides[name] = {
 			enabled: typeof value === "boolean" ? value : entry.enabled !== false,
-			kind: entry.kind === "mcp" ? "mcp" : "generic",
-			outputMode: choice(entry.outputMode, READ_OUTPUT_MODES, "summary"),
 			overrideExistingRenderers: entry.overrideExistingRenderers === true,
 		};
 	}

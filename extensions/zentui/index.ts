@@ -117,7 +117,8 @@ import {
 import { FooterTelemetryController } from "./telemetry.ts";
 import { ThinkingExperimentalController } from "./thinking-experimental.ts";
 import { createToolDisplayController } from "./tool-display/controller.ts";
-import { nativeToolRenderers, toolDisplayHighlighter } from "./tool-display/host.ts";
+import { toolDisplayHighlighter } from "./tool-display/host.ts";
+import { SCRIPT_DIFFS_ENTRY_TYPE } from "./tool-display/looks/script-diffs.ts";
 import { PendingPreimages } from "./tool-display/pending.ts";
 import { renderTurnSummaryEntry } from "./turn-summary-entry.ts";
 import { TurnSummaryRateTracker } from "./turn-summary-rate.ts";
@@ -234,9 +235,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		return toolDisplayConfigValue;
 	};
 	const toolDisplay = createToolDisplayController(host.skinOnly ? {} : pi, toolDisplayConfig, {
-		nativeRenderers: host.skinOnly ? {} : nativeToolRenderers(process.cwd()),
 		pending: new PendingPreimages(),
 		highlighter: host.skinOnly ? undefined : toolDisplayHighlighter,
+		nerdIcons: () => currentConfig.icons.effectiveMode !== "ascii",
 	});
 	// Register one neutral resolver before transcript restoration; the live getter is
 	// reloaded synchronously on session_start. No execution registration is replaced.
@@ -497,6 +498,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	const syncFooterTelemetry = (ctx: ExtensionContext) => {
 		const telemetry = getFooterTelemetry(ctx);
 		state.subscription = telemetry.subscription === true;
+		state.payAsYouGo = telemetry.payAsYouGo === true;
 		state.autoCompaction = telemetry.autoCompaction === true;
 	};
 	const usageTotals = new EventUsageTotalsController();
@@ -1631,6 +1633,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		// Reload synchronously so private ownership uses this session's disk snapshot before
 		// any await or transcript restoration.
 		toolDisplay.clearPending();
+		if (!host.skinOnly) toolDisplay.restoreScriptDiffs(ctx.sessionManager.getBranch());
 		currentConfig = scopeConfig(loadConfig());
 		extensionStatuses.dispose();
 		if (!host.skinOnly && isTuiContext(ctx)) extensionStatuses.install(ctx.ui);
@@ -1961,7 +1964,14 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		// Reconcile once more after Pi has persisted the assistant message.
 		syncInteractiveAndProjectStateWithUsage(event, ctx);
 	});
-	pi.on("after_provider_response", (event) => codexHeaderQuota.record(event.headers));
+	pi.on("after_provider_response", (event, ctx) => {
+		codexHeaderQuota.record(event.headers);
+		if (!sessionLifecycle.isCurrent() || !isTuiContext(ctx)) return;
+		if (footerTelemetry.recordResponse(ctx, event.status, event.headers)) {
+			syncFooterTelemetry(ctx);
+			requestFooterRender?.();
+		}
+	});
 	pi.on("model_select", (event, ctx) => {
 		clearTokenRate();
 		liveContext.clear();
@@ -2059,12 +2069,23 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		syncInteractiveState(event, ctx);
 	});
 	pi.on("tool_execution_end", (event, ctx) => {
+		if (!host.skinOnly) toolDisplay.observeScriptCall(event);
 		liveMetadata.invalidateProject();
 		if (!host.skinOnly) workingLine.finishTool(event.toolCallId, ctx);
 		syncInteractiveAndProjectState(event, ctx);
 	});
 	// Hook presence changes OMP maintenance/transition behavior, even for no-op handlers.
 	if (!host.skinOnly) {
+		// After the turn's results are saved, so the entries never sit between a call and its result.
+		pi.on("turn_end", () => {
+			for (const script of toolDisplay.takeScriptDiffs()) {
+				try {
+					pi.appendEntry(SCRIPT_DIFFS_ENTRY_TYPE, script);
+				} catch {
+					// Reopening the session then shows the edit without its lines.
+				}
+			}
+		});
 		pi.on("session_before_compact", clearTokenRate);
 		pi.on("session_before_switch", () => {
 			toolDisplay.clearPending();
@@ -2080,6 +2101,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	});
 	pi.on("session_tree", (event, ctx) => {
 		toolDisplay.clearPending();
+		if (!host.skinOnly) toolDisplay.restoreScriptDiffs(ctx.sessionManager.getBranch());
 		liveMetadata.resetRate();
 		liveMetadata.invalidateProject();
 		liveContext.clear();

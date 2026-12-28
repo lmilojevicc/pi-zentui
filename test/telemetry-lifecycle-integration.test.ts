@@ -166,6 +166,7 @@ function createHarness(name: string) {
 				if (capabilities.throwSubscription) throw new Error("unsupported OAuth lookup");
 				return capabilities.subscription;
 			}),
+			getProvider: () => ({ auth: { oauth: { isSubscription: true } } }),
 		},
 		isProjectTrusted: () => true,
 		getContextUsage: () => ({ tokens: 1_000, contextWindow: 10_000, percent: 10 }),
@@ -391,6 +392,29 @@ describe("telemetry demand and hot-path counts", () => {
 		} finally {
 			await emit(handlers, "session_shutdown", harness.ctx);
 			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it("shows a switch to Radius pay-as-you-go credits as soon as a response reports it", async () => {
+		const handlers = loadExtension();
+		const harness = createHarness("telemetry-radius");
+		Object.assign(harness.state.model, { provider: "radius", api: "pi-messages" });
+		await emit(handlers, "session_start", harness.ctx);
+		const footer = harness.createFooter();
+		try {
+			const respond = (pool: string) =>
+				emit(handlers, "after_provider_response", harness.ctx, {
+					status: 200,
+					headers: { "x-radius-credit-pool": pool },
+				});
+			await respond("plan");
+			expect(rendered(footer)).toContain("(sub)");
+			harness.requestRender.mockClear();
+			await respond("payg");
+			expect(rendered(footer)).toContain("(payg)");
+			expect(rendered(footer)).not.toContain("(sub)");
+			expect(harness.requestRender).toHaveBeenCalled();
+		} finally {
+			await emit(handlers, "session_shutdown", harness.ctx);
 		}
 	});
 	it("constructs settings once across startup and 100 tool events", async () => {

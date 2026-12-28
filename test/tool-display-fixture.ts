@@ -19,7 +19,7 @@ export function editFixture(
 			return renderEditDiffResult(
 				{ diff },
 				{ expanded, filePath: options.path, highlighter: options.highlighter },
-				getConfig(),
+				{ ...getConfig(), expandKey: "Ctrl+O" },
 				theme,
 				"edited",
 			).render(width);
@@ -46,7 +46,7 @@ export function writeFixture(
 					filePath: options.path,
 					highlighter: options.highlighter,
 				},
-				getConfig(),
+				{ ...getConfig(), expandKey: "Ctrl+O" },
 				theme,
 				"written",
 			).render(width);

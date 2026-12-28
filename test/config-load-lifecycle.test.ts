@@ -30,7 +30,7 @@ function config(enabled: boolean): PolishedTuiConfig {
 	value.components.selectorBorders.enabled = false;
 	value.components.footer.style = "native";
 	value.components.workingLine.enabled = false;
-	value.components.thinkingSteps = { enabled, mode: "rail" };
+	value.components.thinkingSteps = { enabled, mode: "rail", icon: "none" };
 	return value;
 }
 
@@ -115,7 +115,7 @@ describe("session config loading", () => {
 		const settingsComponent = harness.settings();
 		for (let index = 0; index < 3; index += 1) settingsComponent?.handleInput("\t");
 		const settings = settingsComponent?.render(160).join("\n") ?? "";
-		expect(settings).toContain("Thinking (Experimental)");
+		expect(settings).toContain("Thinking");
 		expect(settings).toMatch(/Enabled.*enabled/);
 		expect(settings).toMatch(/Mode.*Rail/);
 		await emit(handlers, "session_shutdown", harness.ctx);

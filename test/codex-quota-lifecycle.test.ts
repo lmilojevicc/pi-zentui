@@ -13,6 +13,9 @@ vi.mock("../extensions/zentui/telemetry", () => ({
 		resolve() {
 			return {};
 		}
+		recordResponse() {
+			return false;
+		}
 		reset() {}
 	},
 }));

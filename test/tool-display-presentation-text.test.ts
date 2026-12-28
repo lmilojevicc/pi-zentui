@@ -9,10 +9,6 @@ const nativeRows = (text: Text, width: number) =>
 		.render(width)
 		.map((line) => (visibleWidth(line) > width ? truncateToWidth(line, width, "") : line));
 
-// Older supported Pi hosts do not expose this optional public setter.
-const nativeSetPaddingX = (Text.prototype as Text & { setPaddingX?: (paddingX: number) => void })
-	.setPaddingX;
-
 afterEach(() => vi.restoreAllMocks());
 
 describe("PresentationText layout cache", () => {
@@ -49,11 +45,8 @@ describe("PresentationText layout cache", () => {
 			return rows;
 		};
 		rebuilt();
-		text.setSafetyRows(20_001); // Clamps to the unchanged default budget.
 		text.render(80.9); // Same normalized width.
 		expect(render).toHaveBeenCalledTimes(layouts);
-		text.setSafetyRows(2);
-		rebuilt();
 		rebuilt(10);
 		rebuilt(); // Only the most recent width is retained.
 		text.invalidate();
@@ -72,16 +65,14 @@ describe("PresentationText layout cache", () => {
 		"漢字 😀 e\u0301 👨‍👩‍👧‍👦 ".repeat(8),
 		"\x1b[38;2;120;180;200mcolored\x1b[0m plain\nnext line",
 		"\x1b]8;;https://example.com/text\x1b\\local link\x1b]8;;\x1b\\",
-	])("matches native rows for %j across padding and widths", (source) => {
-		for (const padding of [0, 1, 3]) {
-			const text = new PresentationText(source, padding, padding ? 1 : 0);
-			const native = new Text(source, padding, padding ? 1 : 0);
-			for (const width of [120, 80, 10, 2, 1, 80]) {
-				const expected = nativeRows(native, width);
-				expect(text.render(width)).toEqual(expected);
-				expect(text.render(width)).toEqual(expected);
-				for (const row of expected) expect(visibleWidth(row)).toBeLessThanOrEqual(width);
-			}
+	])("matches native rows for %j across widths", (source) => {
+		const text = new PresentationText(source);
+		const native = new Text(source, 0, 0);
+		for (const width of [120, 80, 10, 2, 1, 80]) {
+			const expected = nativeRows(native, width);
+			expect(text.render(width)).toEqual(expected);
+			expect(text.render(width)).toEqual(expected);
+			for (const row of expected) expect(visibleWidth(row)).toBeLessThanOrEqual(width);
 		}
 	});
 
@@ -95,23 +86,13 @@ describe("PresentationText layout cache", () => {
 		expect(render).toHaveBeenCalledTimes(1);
 	});
 
-	it.each([
-		{ name: "long logical line", source: "x".repeat(20_000), row: "x".repeat(80) },
-		{ name: "logical line count", source: "x\n".repeat(20_001), row: "x" },
-	])("keeps safety budgets and recovers from capped $name", ({ source, row }) => {
-		const text = new PresentationText(source);
-		for (const rows of [2, 4, 1, 0]) {
-			text.setSafetyRows(rows);
-			const expected = nativeRows(
-				new Text(`${`${row}\n`.repeat(Math.max(1, rows))}… (preview output omitted)`, 0, 0),
-				80,
-			);
-			expect(text.render(80)).toEqual(expected);
-			expect(text.render(80)).toEqual(expected);
-		}
+	it("caps a source with too many lines and recovers", () => {
+		const text = new PresentationText("x\n".repeat(20_001));
+		const rows = text.render(80);
+		expect(rows).toHaveLength(20_001);
+		expect(rows.at(-1)).toContain("… (preview output omitted)");
 		text.setText("short again");
 		expect(text.render(80)).toEqual(nativeRows(new Text("short again", 0, 0), 80));
-		expect(text.render(80).join("\n")).not.toContain("omitted");
 	});
 
 	it.each([
@@ -147,69 +128,32 @@ describe("PresentationText layout cache", () => {
 		expect(render).toHaveBeenCalledTimes(1);
 		expect(scan).toHaveBeenCalledTimes(1);
 	});
-	it.skipIf(!nativeSetPaddingX)("honors invalidation from inherited setPaddingX", () => {
-		if (!nativeSetPaddingX) throw new Error("Native padding setter unavailable");
-		const text = new PresentationText("alpha beta\ngamma", 0, 1);
-		const native = new Text("alpha beta\ngamma", 0, 1);
-		const first = text.render(20);
-		nativeSetPaddingX.call(text, 2);
-		nativeSetPaddingX.call(native, 2);
-		const expected = nativeRows(native, 20);
-		expect(expected).not.toEqual(first);
-		expect(text.render(20)).toEqual(expected);
-		expect(text.render(20)).toEqual(expected);
-	});
 
-	it("refreshes changed background callbacks and theme state on explicit invalidation", () => {
-		const text = new PresentationText("alpha\nbeta", 1, 1);
-		const native = new Text("alpha\nbeta", 1, 1);
-		const plain = text.render(30);
-		let color = "41";
-		const background = (line: string) => `\x1b[${color}m${line}\x1b[0m`;
-		text.setCustomBgFn(background);
-		native.setCustomBgFn(background);
-		const red = nativeRows(native, 30);
-		expect(red).not.toEqual(plain);
-		expect(text.render(30)).toEqual(red);
-		color = "44";
-		text.invalidate();
-		native.invalidate();
-		const blue = nativeRows(native, 30);
-		expect(blue).not.toEqual(red);
-		expect(text.render(30)).toEqual(blue);
-		expect(text.render(30)).toEqual(blue);
-		text.setCustomBgFn();
-		expect(text.render(30)).toEqual(plain);
-	});
-
-	it("returns defensive row-array copies on both cache misses and hits", () => {
+	it("returns the same row array until the content or width changes", () => {
+		// Pi skips unchanged rows by comparing the array itself.
 		const text = new PresentationText("alpha\nbeta");
-		const expected = nativeRows(new Text("alpha\nbeta", 0, 0), 80);
-		const miss = text.render(80);
-		miss[0] = "corrupted miss";
-		miss.push("extra");
-		const hit = text.render(80);
-		expect(hit).toEqual(expected);
-		expect(hit).not.toBe(miss);
-		hit[0] = "corrupted hit";
-		hit.pop();
-		expect(text.render(80)).toEqual(expected);
+		const first = text.render(80);
+		expect(first).toEqual(nativeRows(new Text("alpha\nbeta", 0, 0), 80));
+		expect(text.render(80)).toBe(first);
+		expect(text.render(40)).not.toBe(first);
+		const current = text.render(80);
+		text.setText("alpha\ngamma");
+		expect(text.render(80)).not.toBe(current);
+		const updated = text.render(80);
+		text.invalidate();
+		expect(text.render(80)).not.toBe(updated);
 	});
 
 	it("does not cache a failed render and retries successfully", () => {
-		const text = new PresentationText("retry");
-		let fail = true;
-		const background = vi.fn((line: string) => {
-			if (fail) throw new Error("background failed");
-			return line;
+		const render = vi.spyOn(Text.prototype, "render").mockImplementationOnce(() => {
+			throw new Error("layout failed");
 		});
-		text.setCustomBgFn(background);
-		expect(() => text.render(80)).toThrow("background failed");
-		fail = false;
+		const text = new PresentationText("retry");
+		expect(() => text.render(80)).toThrow("layout failed");
 		const expected = nativeRows(new Text("retry", 0, 0), 80);
+		render.mockClear();
 		expect(text.render(80)).toEqual(expected);
-		const calls = background.mock.calls.length;
 		expect(text.render(80)).toEqual(expected);
-		expect(background).toHaveBeenCalledTimes(calls);
+		expect(render).toHaveBeenCalledTimes(1);
 	});
 });

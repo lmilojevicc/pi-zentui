@@ -9,6 +9,7 @@ import {
 const config = (mode: ThinkingStepsComponentConfig["mode"]): ThinkingStepsComponentConfig => ({
 	enabled: true,
 	mode,
+	icon: "none",
 });
 
 const status = (mode: ThinkingStepsComponentConfig["mode"], state: ThinkingStatusState) =>
@@ -17,57 +18,57 @@ const status = (mode: ThinkingStepsComponentConfig["mode"], state: ThinkingStatu
 describe("Thinking status", () => {
 	it("reports displaced whole-renderer availability independently", () => {
 		expect(
-			status("tree", {
+			status("steps", {
 				active: false,
 				rendererAvailable: false,
-				streamingAvailable: true,
+				toggleAvailable: true,
 				restartRequired: true,
 				reason: "Private renderer patch ownership was displaced",
 			}),
 		).toBe(
-			"Saved: Tree · Active: Native · Renderer unavailable · restart required · Private renderer patch ownership was displaced",
+			"Saved: Steps · Active: Native · Renderer unavailable · restart required · Private renderer patch ownership was displaced",
 		);
 	});
 
-	it("reports a matcher runtime failure as Streaming-only unavailability", () => {
+	it("reports a matcher runtime failure as a missing key", () => {
 		expect(
 			status("streaming", {
 				active: false,
 				rendererAvailable: true,
-				streamingAvailable: false,
+				toggleAvailable: false,
 				restartRequired: true,
 				reason: "Pi's thinking-toggle matcher failed at runtime",
 			}),
 		).toBe(
-			"Saved: Streaming · Active: Native · Streaming unavailable · restart required · Pi's thinking-toggle matcher failed at runtime",
+			"Saved: Streaming · Active: Native · Toggle key unavailable · restart required · Pi's thinking-toggle matcher failed at runtime",
 		);
 	});
 
-	it("keeps poisoned Streaming visible while Rail is healthy", () => {
+	it("keeps a lost key visible while the renderer is healthy", () => {
 		expect(
 			status("rail", {
 				active: true,
 				activeMode: "rail",
 				rendererAvailable: true,
-				streamingAvailable: false,
-				streamingPoisoned: true,
+				toggleAvailable: false,
+				togglePoisoned: true,
 				restartRequired: false,
 				reason: "Pi's thinking timer is unavailable",
 			}),
 		).toBe(
-			"Saved: Rail · Active: Rail · Streaming unavailable · Pi's thinking timer is unavailable",
+			"Saved: Rail · Active: Rail · Toggle key unavailable · Pi's thinking timer is unavailable",
 		);
 	});
 
 	it("reports an enabled startup fallback as active native", () => {
 		expect(
-			status("tree", {
+			status("steps", {
 				active: false,
 				rendererAvailable: true,
-				streamingAvailable: true,
+				toggleAvailable: true,
 				restartRequired: true,
 			}),
-		).toBe("Saved: Tree · Active: Native · restart required");
+		).toBe("Saved: Steps · Active: Native · restart required");
 	});
 
 	it("does not duplicate availability or restart text from a reason", () => {
@@ -76,10 +77,10 @@ describe("Thinking status", () => {
 				active: true,
 				activeMode: "rail",
 				rendererAvailable: true,
-				streamingAvailable: false,
+				toggleAvailable: false,
 				restartRequired: true,
-				reason: "Streaming unavailable; restart required",
+				reason: "Toggle key unavailable; restart required",
 			}),
-		).toBe("Saved: Streaming · Active: Rail · Streaming unavailable · restart required");
+		).toBe("Saved: Streaming · Active: Rail · Toggle key unavailable · restart required");
 	});
 });

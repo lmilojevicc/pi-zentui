@@ -12,12 +12,13 @@ import {
 	hasThinkingExperimentalMarkdownIdentity,
 	THINKING_EXPERIMENTAL_MAX_TRACKED_COMPONENTS,
 	ThinkingExperimentalController,
-	ThinkingStepsRows,
 } from "../extensions/zentui/thinking-experimental";
-import * as ThinkingStepsParser from "../extensions/zentui/thinking-steps";
-import * as UserMessageOsc from "../extensions/zentui/user-message-osc";
 
 initTheme("dark", false);
+
+type Config = Omit<ThinkingStepsComponentConfig, "icon"> &
+	Partial<Pick<ThinkingStepsComponentConfig, "icon">>;
+const MODES = ["tail", "steps", "rail", "streaming"] as const;
 
 const prototype = AssistantMessageComponent.prototype;
 const originalDescriptor = Object.getOwnPropertyDescriptor(prototype, "updateContent");
@@ -218,7 +219,7 @@ afterEach(() => {
 });
 
 function controller(
-	config: ThinkingStepsComponentConfig,
+	config: Config,
 	now: () => number = Date.now,
 	requestRender = vi.fn(),
 	getHostKeybindings?: () => {
@@ -229,7 +230,7 @@ function controller(
 	getHostKeyText?: (action: string) => string,
 ): ThinkingExperimentalController {
 	const value = new ThinkingExperimentalController(
-		() => config,
+		() => ({ icon: "none", ...config }),
 		requestRender,
 		now,
 		getHostKeybindings,
@@ -239,499 +240,13 @@ function controller(
 	return value;
 }
 
-describe("Thinking (Experimental) private assistant decorator", () => {
-	it("replaces cached rows on streamed source changes and completion, even for in-place message updates", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const value = controller({ enabled: true, mode: "tree" });
-		value.startSession(context().ctx);
-		const assistant = component();
-		const fixture = message("# First\nbody");
-		const decorated = () =>
-			visibleNativeChild(
-				(assistant as unknown as { contentContainer: { children: object[] } }).contentContainer
-					.children[1],
-			);
-		assistant.updateContent(fixture, true);
-		const initial = decorated();
-		expect(initial).toBeInstanceOf(ThinkingStepsRows);
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ • First");
-		fixture.content = [{ type: "thinking", thinking: "# Replacement\nbody" }];
-		assistant.updateContent(fixture, true);
-		expect(decorated()).not.toBe(initial);
-		const updated = plain(assistant.render(80)).join("\n");
-		expect(updated).toContain("└─ • Replacement");
-		expect(updated).not.toContain("First");
-		const streaming = decorated();
-		assistant.updateContent(fixture, false);
-		expect(decorated()).not.toBe(streaming);
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ · Replacement");
-	});
-
-	it("drops cached row trees from live children and controller snapshots on shutdown", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const value = controller({ enabled: true, mode: "tree" });
-		value.startSession(context().ctx);
-		const assistant = component();
-		assistant.updateContent(message("# Historical label\nbody"), false);
-		assistant.render(80);
-		const children = () =>
-			(
-				assistant as unknown as { contentContainer: { children: object[] } }
-			).contentContainer.children.map(visibleNativeChild);
-		expect(children().some((child) => child instanceof ThinkingStepsRows)).toBe(true);
-		value.shutdown();
-		expect(children().some((child) => child instanceof ThinkingStepsRows)).toBe(false);
-		expect(value.diagnostics.trackedComponents).toBe(0);
-		expect(value.diagnostics.activeComponents).toBe(0);
-		expect(plain(assistant.render(80)).join("\n")).not.toContain("┆ Thinking");
-	});
-
-	it.each(
-		(["tree", "rail"] as const).flatMap((mode) =>
-			["```ts", "~~~", "$$", "\\["].map((opening) => ({ mode, opening })),
-		),
-	)("retains $mode during an append-only unfinished $opening body", ({ mode, opening }) => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const value = controller({ enabled: true, mode });
-		value.startSession(context().ctx);
-		const assistant = component();
-		const source = "# Plan\nbody";
-		assistant.updateContent(message(source), true);
-		const initial = plain(assistant.render(80));
-		const partial = `${source}\n\n${opening}\nconst x = 1;`;
-		assistant.updateContent(message(partial), true);
-		expect(plain(assistant.render(80))).toEqual(initial);
-		assistant.updateContent(message(`${partial}\nmore body`), true);
-		expect(plain(assistant.render(80))).toEqual(initial);
-		const closing = opening === "```ts" ? "```" : opening === "\\[" ? "\\]" : opening;
-		assistant.updateContent(message(`${partial}\n${closing}`), true);
-		expect(plain(assistant.render(80))).toEqual(initial);
-	});
-
-	it.each(["tree", "rail"] as const)(
-		"keeps %s when one chunk finishes the last label and opens a fence",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const assistant = component();
-			const marker = mode === "tree" ? "┆ Thinking" : "│ Thinking";
-			const source = "# Plan\nbody\n\nNow the biggest logic question in fe";
-			assistant.updateContent(message(source), true);
-			expect(plain(assistant.render(80)).join("\n")).toContain(marker);
-			for (const next of [
-				`${source}edLine:\n\n\`\`\`js\nif`,
-				`${source}edLine:\n\n\`\`\`js\nif (x) {\n\nNext step:\n\n\`\`\`js\nconst`,
-			]) {
-				assistant.updateContent(message(next), true);
-				const output = plain(assistant.render(80)).join("\n");
-				expect(output).toContain(marker);
-				expect(output).toContain("Now the biggest logic question in feedLine:");
-			}
-		},
-	);
-
-	it.each(["tree", "rail"] as const)(
-		"fails open when a fence-opening chunk changes or adds unsafe %s labels",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const source = "# Plan\nbody\n\n# Second";
-			for (const next of [
-				"# Plan\nbody\n\n# Different\n```\nunfinished",
-				`${source}\n\n# ![image](asset.png)\n\n\`\`\`\nunfinished`,
-			]) {
-				const assistant = component();
-				assistant.updateContent(message(source), true);
-				assistant.render(80);
-				assistant.updateContent(message(next), true);
-				expect(plain(assistant.render(80)).join("\n")).not.toContain(
-					mode === "tree" ? "┆ Thinking" : "│ Thinking",
-				);
-			}
-		},
-	);
-
-	it.each(["tree", "rail"] as const)(
-		"fails open for nonrecoverable %s streaming updates",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const source = "# Plan\nbody";
-			for (const next of [
-				"# Replacement\nbody\n```\nunfinished",
-				`${source}\n\n# ![image](asset.png)\n\n\`\`\`\nunfinished`,
-				`${source}\n\n\`\`\`bad\`info\nunfinished`,
-				`${source}\n\n\`\`\`\nunsafe\x1b[2J`,
-			]) {
-				const assistant = component();
-				assistant.updateContent(message(source), true);
-				assistant.render(80);
-				assistant.updateContent(message(next), true);
-				const native = visibleNativeChild(
-					(assistant as unknown as { contentContainer: { children: object[] } }).contentContainer
-						.children[1],
-				);
-				expect(native).toBeInstanceOf(Markdown);
-			}
-		},
-	);
-
-	describe("long traces (issue #190)", () => {
-		const numberedTrace = () =>
-			Array.from({ length: 60 }, (_, index) => {
-				const bullets =
-					index < 29 ? Array.from({ length: 3 }, (_, bullet) => `- detail ${index}.${bullet}`) : [];
-				return [
-					`${index + 1}. Reasoning entry ${index + 1}`,
-					...bullets,
-					`   ${"prose ".repeat(40)}`,
-					"",
-				].join("\n");
-			}).join("\n");
-		const proseTrace = () =>
-			Array.from(
-				{ length: 40 },
-				(_, index) =>
-					`Paragraph ${index} ${"keeps thinking out loud without ever stopping ".repeat(30)}`,
-			).join("\n\n");
-		const bulkyTrace = () =>
-			Array.from(
-				{ length: 30 },
-				(_, index) => `## Section ${index + 1}\n${"body line of the trace\n".repeat(150)}`,
-			).join("\n");
-
-		function stream(mode: "tree" | "rail", source: string, step: number) {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const assistant = component();
-			const marker = mode === "tree" ? "┆ Thinking" : "│ Thinking";
-			let rendered = 0;
-			let output: string[] = [];
-			for (let end = step; end < source.length + step; end += step) {
-				assistant.updateContent(message(source.slice(0, end), 1_000), true);
-				output = plain(assistant.render(100));
-				expect(output.join("\n"), `native fallback at ${end}`).toContain(marker);
-				rendered += 1;
-			}
-			assistant.updateContent(message(source, 1_000), false);
-			output = plain(assistant.render(100));
-			return { value, assistant, output, rendered };
-		}
-
-		it.each(["tree", "rail"] as const)(
-			"renders a 60-entry numbered trace with 145+ labels in %s",
-			(mode) => {
-				const source = numberedTrace();
-				const parsed = ThinkingStepsParser.parseThinkingStepsResult(source);
-				expect((parsed?.steps.length ?? 0) + (parsed?.omittedSteps ?? 0)).toBeGreaterThanOrEqual(
-					145,
-				);
-				const { value, output } = stream(mode, source, 700);
-				expect(output.join("\n")).toContain(mode === "tree" ? "┆ Thinking" : "│ Thinking");
-				expect(output.join("\n")).toContain("Reasoning entry 60");
-				expect(output.length).toBeLessThanOrEqual(mode === "tree" ? 7 : 35);
-				if (mode === "rail") expect(output.join("\n")).toMatch(/… \d+ steps omitted/);
-				expect(output.join("\n")).not.toContain("Reasoning entry 5\n");
-				expect(value.diagnostics).toMatchObject({
-					fallbackRuns: 0,
-					omittedSteps: expect.any(Number),
-				});
-				expect(value.diagnostics.omittedSteps).toBeGreaterThan(100);
-			},
-		);
-
-		it.each(["tree", "rail"] as const)(
-			"renders long prose paragraphs over the label limit in %s",
-			(mode) => {
-				const source = proseTrace();
-				expect(source.split("\n\n").every((paragraph) => paragraph.length > 512)).toBe(true);
-				const { value, output } = stream(mode, source, 900);
-				expect(output.join("\n")).toContain("Paragraph 39");
-				expect(value.diagnostics).toMatchObject({ fallbackRuns: 0 });
-				expect(value.diagnostics.clampedLabels).toBeGreaterThan(0);
-			},
-		);
-
-		it.each(["tree", "rail"] as const)(
-			"keeps %s for a source beyond the retained-source budget",
-			(mode) => {
-				const source = bulkyTrace();
-				expect(source.length).toBeGreaterThan(65_536);
-				const advance = vi.spyOn(ThinkingStepsParser.ThinkingStepsParser.prototype, "advance");
-				try {
-					const { value, output, rendered } = stream(mode, source, 2_048);
-					expect(output.join("\n")).toContain("Section 30");
-					expect(value.diagnostics).toMatchObject({ fallbackRuns: 0 });
-					// One incremental advance per update, never a cold re-parse of the whole source.
-					expect(advance.mock.calls.length).toBeLessThanOrEqual(rendered + 2);
-				} finally {
-					advance.mockRestore();
-				}
-			},
-		);
-
-		it("bounds retained parse text and per-update parse input while streaming a long source", () => {
-			const source = bulkyTrace();
-			const sanitize = vi.spyOn(UserMessageOsc, "sanitizeSgrOnlySourceText");
-			try {
-				bridgeSourceLoadedMarkdownIdentity();
-				const value = controller({ enabled: true, mode: "rail" });
-				value.startSession(context().ctx);
-				const assistant = component();
-				const chunk = 2_048;
-				let worst = 0;
-				for (let end = chunk; end < source.length + chunk; end += chunk) {
-					assistant.updateContent(message(source.slice(0, end), 1_000), true);
-					sanitize.mockClear();
-					assistant.render(100);
-					assistant.updateContent(message(source.slice(0, end + 1), 1_000), true);
-					worst = Math.max(
-						worst,
-						sanitize.mock.calls.reduce((total, [text]) => total + text.length, 0),
-					);
-				}
-				expect(worst).toBeLessThanOrEqual(chunk + 2 * 2_048);
-				const entries = (
-					value as unknown as {
-						states: WeakMap<
-							object,
-							{ structuralCache: { entries: Map<number, { source: string }> } }
-						>;
-					}
-				).states.get(assistant)?.structuralCache.entries;
-				expect(
-					[...(entries?.values() ?? [])].reduce((total, entry) => total + entry.source.length, 0),
-				).toBeLessThanOrEqual(65_536);
-			} finally {
-				sanitize.mockRestore();
-			}
-		});
-
-		it.each(["tree", "rail"] as const)(
-			"reports genuinely unparseable %s content through diagnostics",
-			(mode) => {
-				bridgeSourceLoadedMarkdownIdentity();
-				const value = controller({ enabled: true, mode });
-				value.startSession(context().ctx);
-				const assistant = component();
-				assistant.updateContent(message("# Plan\nbody"), true);
-				assistant.render(80);
-				expect(value.diagnostics).toMatchObject({ fallbackRuns: 0 });
-				assistant.updateContent(message("# Plan\nbody\n```bad`info\nx\n# More"), true);
-				expect(plain(assistant.render(80)).join("\n")).not.toMatch(/[┆│] Thinking/);
-				expect(value.diagnostics).toMatchObject({
-					fallbackRuns: 1,
-					lastFallbackReason: "malformed-fence",
-				});
-				assistant.updateContent(message("# Plan\nbody\n```bad`info\nx\n# More\n# Later"), true);
-				expect(value.diagnostics).toMatchObject({ fallbackRuns: 1 });
-			},
-		);
-	});
-
-	it.each(["tree", "rail"] as const)(
-		"does not retain %s without a prior successful presentation or active run",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const source = "# Plan\nbody";
-			const partial = `${source}\n\n\`\`\`\nunfinished`;
-			for (const condition of [
-				"first",
-				"unrendered",
-				"narrow",
-				"new-message",
-				"not-active",
-			] as const) {
-				const assistant = component();
-				if (condition !== "first") assistant.updateContent(message(source), true);
-				if (condition === "narrow") assistant.render(1);
-				if (condition === "new-message" || condition === "not-active") assistant.render(80);
-				assistant.updateContent(
-					message(
-						partial,
-						condition === "new-message" ? 2_000 : 1_000,
-						condition === "not-active" ? "answer" : undefined,
-					),
-					true,
-				);
-				expect(plain(assistant.render(80)).join("\n")).not.toContain(
-					mode === "tree" ? "┆ Thinking" : "│ Thinking",
-				);
-			}
-		},
-	);
-
-	it("drops retained presentation on a same-label body revision and on a native per-run hide", () => {
-		const overrides = new Map<number, boolean>();
-		installCoalescedThinkingRenderer((_container, children) => {
-			const child = overrides.get(0) ? new Text("Thinking...", 1, 0) : children[1];
-			const region = {
-				child,
-				onMouse: () => undefined,
-				render(width: number) {
-					return this.child.render(width);
-				},
-				invalidate() {
-					this.child.invalidate();
-				},
-			};
-			children[1] = region;
-		});
-		const value = controller({ enabled: true, mode: "tree" });
-		value.startSession(context().ctx);
-		const assistant = component();
-		const source = "# Plan\nbody";
-		const partial = `${source}\n\n\`\`\`\nunfinished`;
-		const prime = () => {
-			assistant.updateContent(message(source), true);
-			assistant.render(80);
-			assistant.updateContent(message(partial), true);
-			expect(plain(assistant.render(80)).join("\n")).toContain("┆ Thinking");
-		};
-		prime();
-		assistant.updateContent(message(partial.replace("unfinished", "replacement")), true);
-		expect(plain(assistant.render(80)).join("\n")).not.toContain("┆ Thinking");
-		prime();
-		Object.assign(assistant, { thinkingVisibilityOverrides: overrides });
-		overrides.set(0, true);
-		assistant.updateContent(message(partial), true);
-		expect(plain(assistant.render(80)).join("\n")).toContain("Thinking...");
-		overrides.set(0, false);
-		assistant.updateContent(message(partial), true);
-		expect(plain(assistant.render(80)).join("\n")).not.toContain("┆ Thinking");
-	});
-
-	it.each(["host", "event"] as const)(
-		"restores final malformed content on %s completion",
-		(completion) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode: "tree" });
-			value.startSession(context().ctx);
-			const assistant = component();
-			const source = "# Plan\nbody";
-			assistant.updateContent(message(source), true);
-			assistant.render(80);
-			const final = message(`${source}\n\n$$\nunfinished`);
-			assistant.updateContent(final, true);
-			expect(plain(assistant.render(80)).join("\n")).toContain("┆ Thinking");
-			if (completion === "host") assistant.updateContent(final, false);
-			else value.endMessage({ message: final });
-			const output = plain(assistant.render(80)).join("\n");
-			expect(output).not.toContain("┆ Thinking");
-			expect(output).toContain("unfinished");
-		},
-	);
-
-	it.each(["theme", "hide", "disable", "mode"] as const)(
-		"clears retained steps at the %s boundary",
-		(boundary) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const config: ThinkingStepsComponentConfig = { enabled: true, mode: "tree" };
-			const value = controller(config);
-			value.startSession(context().ctx);
-			const assistant = component();
-			const source = "# Plan\nbody";
-			assistant.updateContent(message(source), true);
-			assistant.render(80);
-			const partial = message(`${source}\n\n$$\nunfinished`);
-			assistant.updateContent(partial, true);
-			expect(plain(assistant.render(80)).join("\n")).toContain("┆ Thinking");
-			if (boundary === "theme") assistant.invalidate();
-			else if (boundary === "hide") {
-				assistant.setHideThinkingBlock(true);
-				expect(plain(assistant.render(80)).join("\n")).toContain("Thinking...");
-				assistant.setHideThinkingBlock(false);
-			} else {
-				if (boundary === "mode") config.mode = "rail";
-				else config.enabled = false;
-				value.reconcile();
-			}
-			expect(plain(assistant.render(80)).join("\n")).not.toMatch(/[┆│] Thinking/);
-			expect(plain(assistant.render(80)).join("\n")).toContain("unfinished");
-		},
-	);
-
-	it("parses unchanged runs once across 100 native answer updates, then invalidates on source/theme/hidden changes", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const parse = vi.spyOn(ThinkingStepsParser.ThinkingStepsParser.prototype, "advance");
-		try {
-			const value = controller({ enabled: true, mode: "tree" });
-			value.startSession(context().ctx);
-			const assistant = component();
-			const source = `# Plan\n${"x".repeat(60_000)}`;
-			for (let index = 0; index < 100; index += 1) {
-				assistant.updateContent(message(source, 1_000, `answer ${index}`), true);
-				expect(plain(assistant.render(80)).join("\n")).toContain(`answer ${index}`);
-			}
-			expect(parse).toHaveBeenCalledTimes(1);
-			assistant.invalidate();
-			expect(parse).toHaveBeenCalledTimes(2);
-			assistant.updateContent(message(`${source}y`, 1_000, "answer"), true);
-			expect(parse).toHaveBeenCalledTimes(3);
-			assistant.setHideThinkingBlock(true);
-			assistant.setHideThinkingBlock(false);
-			expect(parse).toHaveBeenCalledTimes(4);
-		} finally {
-			parse.mockRestore();
-		}
-	});
-
-	it("does not reuse retained presentation when a host mutates the message identity in place", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const value = controller({ enabled: true, mode: "tree" });
-		value.startSession(context().ctx);
-		const assistant = component();
-		const fixture = message("# Plan\nbody");
-		assistant.updateContent(fixture, true);
-		assistant.render(80);
-		fixture.timestamp += 1_000;
-		fixture.content = [{ type: "thinking", thinking: "# Plan\nbody\n\n$$\nunfinished" }];
-		assistant.updateContent(fixture, true);
-		expect(plain(assistant.render(80)).join("\n")).not.toContain("┆ Thinking");
-	});
-
-	it("bounds the combined retained parse source across runs and discards snapshots on shutdown", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const value = controller({ enabled: true, mode: "tree" });
-		value.startSession(context().ctx);
-		const assistant = component();
-		assistant.updateContent(
-			messageWithContent([
-				{ type: "thinking", thinking: `# First\n${"x".repeat(40_000)}` },
-				{ type: "text", text: "between" },
-				{ type: "thinking", thinking: `# Second\n${"y".repeat(40_000)}` },
-			]),
-			true,
-		);
-		assistant.render(80);
-		const states = (
-			value as unknown as {
-				states: WeakMap<object, { structuralCache: { entries: Map<number, { source: string }> } }>;
-			}
-		).states;
-		const entries = states.get(assistant)?.structuralCache.entries;
-		if (!entries) throw new Error("expected retained parse entries");
-		expect(entries.size).toBe(1);
-		expect(entries.has(1)).toBe(true);
-		expect(
-			[...entries.values()].reduce((total, entry) => total + entry.source.length, 0),
-		).toBeLessThanOrEqual(65_536);
-		value.shutdown();
-		expect(value.diagnostics.trackedComponents).toBe(0);
-	});
-
-	it("keeps cached structural parsing behind exact native child validation", () => {
+describe("Thinking private assistant decorator", () => {
+	it("keeps a kept look behind exact native child validation", () => {
 		let incompatible = false;
 		installCoalescedThinkingRenderer((_container, children) => {
 			if (incompatible) children.push(new Text("foreign child"));
 		});
-		const value = controller({ enabled: true, mode: "tree" });
+		const value = controller({ enabled: true, mode: "steps" });
 		value.startSession(context().ctx);
 		const assistant = component();
 		const fixture = message("# Plan\nbody");
@@ -741,7 +256,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		assistant.updateContent(fixture, true);
 		expect(value.state.active).toBe(false);
 		expect(plain(assistant.render(80)).join("\n")).toContain("foreign child");
-		expect(plain(assistant.render(80)).join("\n")).not.toContain("┆ Thinking");
+		expect(plain(assistant.render(80)).join("\n")).not.toContain("Thinking ·");
 	});
 
 	it("does not reattach or redraw elapsed headers after foreign child displacement", () => {
@@ -819,7 +334,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		}
 	});
 	it.each(
-		(["rail", "tree", "streaming"] as const).flatMap((mode) =>
+		(["streaming"] as const).flatMap((mode) =>
 			[false, true].map((emptyRun) => ({ mode, emptyRun })),
 		),
 	)(
@@ -920,59 +435,8 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		);
 	});
 
-	it.each(["rail", "tree"] as const)(
-		"installs %s only at enabled startup, preserves hidden native thinking, and owns no input",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const host = context();
-			const value = controller({ enabled: true, mode });
-			expect(value.startSession(host.ctx)).toEqual({ applied: true });
-			expect(value.state).toMatchObject({ active: true, activeMode: mode });
-			expect(host.inputRegistrations()).toBe(0);
-			const visible = component(false);
-			visible.updateContent(message("# One\n# Two", 1_000), true);
-			const output = plain(visible.render(80)).join("\n");
-			expect(output).toContain(mode === "rail" ? "│ • Two" : "└─ • Two");
-			const hidden = component(true);
-			hidden.updateContent(message("\x1b[31m# Hidden\x1b[0m", 2_000), true);
-			const hiddenOutput = plain(hidden.render(80)).join("\n");
-			expect(hiddenOutput).toContain("Thinking...");
-			expect(hiddenOutput).not.toContain("Hidden");
-		},
-	);
-
-	it.each(["rail", "tree"] as const)(
-		"renders SGR-decorated thinking in %s and preserves mixed unsafe source natively",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const unsafeSource = "\x1b[38;2;137;180;250m# Native fallback\x1b[39m\x1b[2J";
-			const expectedNative = component();
-			expectedNative.updateContent(message(unsafeSource, 3_000), true);
-
-			const value = controller({ enabled: true, mode });
-			expect(value.startSession(context().ctx)).toEqual({ applied: true });
-			const decorated = component();
-			decorated.updateContent(
-				message(
-					"\x1b[38;2;137;180;250m# First\x1b[39m\n\x1b[38;2;186;194;222m# Second\x1b[39m",
-					2_000,
-				),
-				true,
-			);
-			const decoratedRows = decorated.render(80);
-			const decoratedPlain = plain(decoratedRows).join("\n");
-			expect(decoratedPlain).toContain(mode === "rail" ? "│ • Second" : "└─ • Second");
-			expect(decoratedRows.join("\n")).not.toContain("\x1b[38;2;137;180;250m");
-			expect(decoratedRows.join("\n")).not.toContain("\x1b[38;2;186;194;222m");
-
-			const unsafe = component();
-			unsafe.updateContent(message(unsafeSource, 3_000), true);
-			expect(unsafe.render(80)).toEqual(expectedNative.render(80));
-		},
-	);
-
 	it("preconfigures while disabled and requires restart for first enable and post-disable re-enable", () => {
-		const config: ThinkingStepsComponentConfig = { enabled: false, mode: "tree" };
+		const config: Config = { enabled: false, mode: "steps" };
 		const host = context();
 		const value = controller(config);
 		expect(value.startSession(host.ctx)).toEqual({ applied: true });
@@ -1014,73 +478,50 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.state).toMatchObject({ active: false, restartRequired: true });
 	});
 
-	it("switches startup Streaming to Tree to Rail live with one redraw and releases resources", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
-		const host = context();
-		const requestRender = vi.fn();
-		const value = controller(config, () => 2_000, requestRender);
-		expect(value.startSession(host.ctx)).toEqual({ applied: true });
-		const assistant = component();
-		const current = message("# One\n# Two\n# Three\n# Four\n# Five\n# Six", 1_000);
-		(current as { stopReason: string }).stopReason = "pending";
-		assistant.updateContent(current, true);
-		expect(plain(assistant.render(80)).join("\n")).toContain("Thinking 0.0s");
-		expect(host.inputRegistrations()).toBe(1);
-		expect(vi.getTimerCount()).toBe(1);
-
-		config.mode = "tree";
-		expect(value.reconcile()).toEqual({ applied: true });
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ • Six");
-		expect(requestRender).toHaveBeenCalledTimes(1);
-		expect(host.stopInput).toHaveBeenCalledTimes(1);
-		expect(vi.getTimerCount()).toBe(0);
-
-		config.mode = "rail";
-		expect(value.reconcile()).toEqual({ applied: true });
-		expect(plain(assistant.render(80)).join("\n")).toContain("│ • Six");
-		expect(requestRender).toHaveBeenCalledTimes(2);
-		expect(host.inputRegistrations()).toBe(1);
-		expect(vi.getTimerCount()).toBe(0);
-		expect(value.reconcile()).toEqual({ applied: true });
-		expect(requestRender).toHaveBeenCalledTimes(2);
-		for (const method of Object.values(host.forbidden)) expect(method).not.toHaveBeenCalled();
-	});
-
-	it("keeps a structural mode active and acquires no resources when Streaming is selected", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "tree" };
-		const host = context();
-		const requestRender = vi.fn();
-		const value = controller(config, () => 2_000, requestRender);
-		expect(value.startSession(host.ctx)).toEqual({ applied: true });
-		const assistant = component();
-		assistant.updateContent(message("# One\n# Two", 1_000), true);
-
-		config.mode = "streaming";
-		expect(value.reconcile()).toEqual({
-			applied: false,
-			reason: "Saved: Streaming · Active: Tree · restart required",
-		});
-		expect(value.state).toMatchObject({
-			rendererAvailable: true,
-			streamingAvailable: true,
-			active: true,
-			activeMode: "tree",
-			restartRequired: true,
-		});
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ • Two");
-		expect(requestRender).not.toHaveBeenCalled();
-		expect(host.inputRegistrations()).toBe(0);
-		expect(host.stopInput).not.toHaveBeenCalled();
-		expect(vi.getTimerCount()).toBe(0);
-	});
+	it.each(MODES)(
+		"switches from %s to every other style live, keeping one key and one clock",
+		(from) => {
+			bridgeSourceLoadedMarkdownIdentity();
+			vi.useFakeTimers();
+			const config: Config = { enabled: true, mode: from };
+			const host = context();
+			const requestRender = vi.fn();
+			const value = controller(config, () => 2_000, requestRender);
+			expect(value.startSession(host.ctx)).toEqual({ applied: true });
+			const assistant = component();
+			const current = message("**One**\n\nfirst\n\n**Two**\n\nsecond", 1_000);
+			(current as { stopReason: string }).stopReason = "pending";
+			assistant.updateContent(current, true);
+			const expected: Record<Config["mode"], string> = {
+				tail: "  Two · 1s\n  second",
+				steps: "  Thinking · 1s · 2 steps\n  ├─ One\n  └─ Two",
+				rail: "┃ Two · 1s\n┃ second",
+				streaming: " Thinking 0.0s",
+			};
+			for (const mode of MODES.filter((mode) => mode !== from)) {
+				requestRender.mockClear();
+				config.mode = mode;
+				expect(value.reconcile()).toEqual({ applied: true });
+				expect(value.state).toMatchObject({ activeMode: mode, restartRequired: false });
+				expect(plain(assistant.render(80)).join("\n")).toContain(expected[mode]);
+				expect(requestRender).toHaveBeenCalledTimes(1);
+				expect(value.reconcile()).toEqual({ applied: true });
+				expect(requestRender).toHaveBeenCalledTimes(1);
+				expect(vi.getTimerCount()).toBe(1);
+			}
+			config.icon = "star";
+			config.mode = "tail";
+			expect(value.reconcile()).toEqual({ applied: true });
+			expect(plain(assistant.render(80))).toContain("✻ Two · 1s");
+			expect(host.inputRegistrations()).toBe(1);
+			expect(host.stopInput).not.toHaveBeenCalled();
+			for (const method of Object.values(host.forbidden)) expect(method).not.toHaveBeenCalled();
+		},
+	);
 
 	it("fails open native when startup Streaming cannot own listener cleanup", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
+		const config: Config = { enabled: true, mode: "streaming" };
 		const host = context();
 		let leakedHandler: ((data: string) => { consume?: boolean } | undefined) | undefined;
 		(
@@ -1096,7 +537,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		});
 		expect(value.state).toMatchObject({
 			rendererAvailable: true,
-			streamingAvailable: false,
+			toggleAvailable: false,
 			active: false,
 			restartRequired: true,
 		});
@@ -1113,7 +554,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		installCoalescedThinkingRenderer((_container, children) => {
 			nativeChildren = children;
 		});
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
+		const config: Config = { enabled: true, mode: "streaming" };
 		const host = context();
 		const value = controller(config, () => 2_000);
 		expect(value.startSession(host.ctx)).toEqual({ applied: true });
@@ -1133,7 +574,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(plain(assistant.render(80)).join("\n")).toContain("first pending native reasoning");
 		expect(value.state).toMatchObject({
 			rendererAvailable: true,
-			streamingAvailable: false,
+			toggleAvailable: false,
 			active: false,
 			restartRequired: true,
 			reason: "Pi's thinking timer is unavailable",
@@ -1145,7 +586,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 	it("fails a live transition transactionally when a tracked layout becomes incompatible", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "rail" };
+		const config: Config = { enabled: true, mode: "rail" };
 		const host = context();
 		const value = controller(config, () => 5_000);
 		expect(value.startSession(host.ctx)).toEqual({ applied: true });
@@ -1159,12 +600,12 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(tracked).toBeDefined();
 		if (tracked) tracked.args = [message("incompatible native replacement", 2_000), true];
 
-		config.mode = "tree";
+		config.mode = "steps";
 		const result = value.reconcile();
 		expect(result).toEqual({
 			applied: false,
 			reason:
-				"Saved: Tree · Active: Native · Renderer unavailable · restart required · Pi's private assistant renderer shape is incompatible",
+				"Saved: Steps · Active: Native · Renderer unavailable · restart required · Pi's private assistant renderer shape is incompatible",
 		});
 		expect(value.state).toMatchObject({
 			available: false,
@@ -1175,45 +616,14 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.state.activeMode).toBeUndefined();
 		expect(value.diagnostics).toMatchObject({ trackedComponents: 0, activeComponents: 0 });
 		expect(plain(assistant.render(80)).join("\n")).toContain("incompatible native replacement");
-		expect(host.stopInput).not.toHaveBeenCalled();
+		expect(host.stopInput).toHaveBeenCalledTimes(1);
 		expect(vi.getTimerCount()).toBe(0);
-	});
-
-	it("contains throwing listener cleanup while leaving the selected structural mode active", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
-		const host = context();
-		host.stopInput.mockImplementation(() => {
-			throw new Error("cleanup denied");
-		});
-		const value = controller(config);
-		expect(value.startSession(host.ctx)).toEqual({ applied: true });
-		const assistant = component();
-		assistant.updateContent(message("# Transition cleanup"), false);
-		config.mode = "tree";
-		let result: ReturnType<ThinkingExperimentalController["reconcile"]> | undefined;
-		expect(() => {
-			result = value.reconcile();
-		}).not.toThrow();
-		expect(result).toEqual({
-			applied: true,
-			reason:
-				"Saved: Tree · Active: Tree · Streaming unavailable · Pi's terminal input listener cleanup is unavailable",
-		});
-		expect(value.state).toMatchObject({
-			active: true,
-			activeMode: "tree",
-			streamingAvailable: false,
-			restartRequired: false,
-		});
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ · Transition cleanup");
-		expect(() => value.shutdown()).not.toThrow();
 	});
 
 	it("disables Streaming to native with a canonical warning when cleanup throws", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
+		const config: Config = { enabled: true, mode: "streaming" };
 		const host = context();
 		host.stopInput.mockImplementation(() => {
 			throw new Error("cleanup denied");
@@ -1230,12 +640,12 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.reconcile()).toEqual({
 			applied: true,
 			reason:
-				"Saved: Disabled · Active: Native · Streaming unavailable · Pi's terminal input listener cleanup is unavailable",
+				"Saved: Disabled · Active: Native · Toggle key unavailable · Pi's terminal input listener cleanup is unavailable",
 		});
 		expect(value.state).toMatchObject({
 			active: false,
-			streamingAvailable: false,
-			streamingPoisoned: true,
+			toggleAvailable: false,
+			togglePoisoned: true,
 			restartRequired: false,
 			reason: "Pi's terminal input listener cleanup is unavailable",
 		});
@@ -1249,15 +659,15 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.reconcile()).toEqual({ applied: true });
 		expect(host.stopInput).toHaveBeenCalledTimes(1);
 		expect(value.state).toMatchObject({
-			streamingAvailable: false,
-			streamingPoisoned: true,
+			toggleAvailable: false,
+			togglePoisoned: true,
 		});
 	});
 
 	it("keeps a failed timer handle inert and retries its cleanup at shutdown", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
+		const config: Config = { enabled: true, mode: "streaming" };
 		const host = context();
 		const requestRender = vi.fn();
 		const value = controller(config, Date.now, requestRender);
@@ -1271,17 +681,16 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			throw new Error("timer cleanup denied");
 		});
 
-		config.mode = "tree";
+		config.enabled = false;
 		expect(value.reconcile()).toEqual({
 			applied: true,
 			reason:
-				"Saved: Tree · Active: Tree · Streaming unavailable · Pi's thinking timer cleanup is unavailable",
+				"Saved: Disabled · Active: Native · Toggle key unavailable · Pi's thinking timer cleanup is unavailable",
 		});
 		expect(value.state).toMatchObject({
-			active: true,
-			activeMode: "tree",
-			streamingAvailable: false,
-			streamingPoisoned: true,
+			active: false,
+			toggleAvailable: false,
+			togglePoisoned: true,
 			restartRequired: false,
 			reason: "Pi's thinking timer cleanup is unavailable",
 		});
@@ -1297,7 +706,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(clear).toHaveBeenCalledTimes(1);
 		expect(requestRender).toHaveBeenCalledTimes(rendersAfterTransition);
 		expect(value.diagnostics.lastTimerWork).toBe(0);
-		expect(plain(assistant.render(80)).join("\n")).toContain("└─ • Timer cleanup");
+		expect(plain(assistant.render(80)).join("\n")).toContain("Timer cleanup");
 
 		expect(() => value.shutdown()).not.toThrow();
 		expect(clear).toHaveBeenCalledTimes(2);
@@ -1310,7 +719,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 	it("keeps an always-throwing cleared timer callback inert with an honest reason", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
-		const config: ThinkingStepsComponentConfig = { enabled: true, mode: "streaming" };
+		const config: Config = { enabled: true, mode: "streaming" };
 		const host = context();
 		const requestRender = vi.fn();
 		const value = controller(config, Date.now, requestRender);
@@ -1323,11 +732,11 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			throw new Error("timer cleanup denied");
 		});
 
-		config.mode = "rail";
+		config.enabled = false;
 		expect(value.reconcile()).toEqual({
 			applied: true,
 			reason:
-				"Saved: Rail · Active: Rail · Streaming unavailable · Pi's thinking timer cleanup is unavailable",
+				"Saved: Disabled · Active: Native · Toggle key unavailable · Pi's thinking timer cleanup is unavailable",
 		});
 		const rendersAfterTransition = requestRender.mock.calls.length;
 		vi.advanceTimersByTime(2_000);
@@ -1335,10 +744,9 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(requestRender).toHaveBeenCalledTimes(rendersAfterTransition);
 		expect(host.inputRegistrations()).toBe(1);
 		expect(value.state).toMatchObject({
-			active: true,
-			activeMode: "rail",
-			streamingAvailable: false,
-			streamingPoisoned: true,
+			active: false,
+			toggleAvailable: false,
+			togglePoisoned: true,
 			reason: "Pi's thinking timer cleanup is unavailable",
 		});
 
@@ -1354,7 +762,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 	it("renders the final five native terminal rows, toggles full native reasoning, and refolds", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		let now = 8_100;
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1365,14 +773,13 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		const reasoning = Array.from({ length: 8 }, (_, index) => `rendered row ${index + 1}  `).join(
 			"\n",
 		);
-		const current = message(reasoning, 7_000, "Final **answer**");
+		const current = message(reasoning, 7_000);
 		assistant.updateContent(current, true);
 		const collapsed = plain(assistant.render(40));
 		expect(collapsed).toContain(" Thinking 0.0s  (ctrl+t to expand)");
 		expect(collapsed.some((line) => line.includes("rendered row 1"))).toBe(false);
 		for (const row of [4, 5, 6, 7, 8])
 			expect(collapsed.some((line) => line.includes(`rendered row ${row}`))).toBe(true);
-		expect(collapsed.some((line) => line.includes("Final answer"))).toBe(true);
 
 		expect(host.input("\x14")).toEqual({ consume: true });
 		const expanded = plain(assistant.render(40));
@@ -1382,15 +789,16 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(plain(assistant.render(40))).toContain(" Thinking 0.0s  (ctrl+t to expand)");
 
 		now = 12_300;
-		assistant.updateContent(current, false);
+		assistant.updateContent(message(reasoning, 7_000, "Final **answer**"), false);
 		const completed = plain(assistant.render(40));
 		expect(completed).toContain(" Thought for 4.2s  (ctrl+t to expand)");
 		expect(completed.filter((line) => line.includes("rendered row"))).toEqual([]);
+		expect(completed.some((line) => line.includes("Final answer"))).toBe(true);
 	});
 
 	it("maps equal and colliding text/thinking sources by exact ordered child identity", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1438,7 +846,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("coalesces contiguous thinking and preserves separated runs across tool-only boundaries", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1468,92 +876,13 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			false,
 		);
 		const separatedFolded = plain(separated.render(80)).join("\n");
-		expect(separatedFolded.match(/Thought/g)).toHaveLength(1);
+		expect(separatedFolded.match(/Thought/g)).toHaveLength(2);
 		expect(separatedFolded).not.toContain("separated A");
 		expect(separatedFolded).not.toContain("separated B");
 		expect(host.input("\x14")).toEqual({ consume: true });
 		const separatedExpanded = plain(separated.render(80)).join("\n");
 		expect(separatedExpanded).toContain("separated A");
 		expect(separatedExpanded).toContain("separated B");
-	});
-
-	it.each(["rail", "tree"] as const)(
-		"groups a coalesced adjacent thinking run into one %s title and run-level selection",
-		(mode) => {
-			installCoalescedThinkingRenderer();
-			const value = controller({ enabled: true, mode });
-			expect(value.startSession(context().ctx)).toEqual({ applied: true });
-			const assistant = component();
-			assistant.updateContent(
-				messageWithContent([
-					{
-						type: "thinking",
-						thinking: ["# Adjacent 1", "# Adjacent 2", "# Adjacent 3", "# Adjacent 4"].join("\n"),
-					},
-					{
-						type: "thinking",
-						thinking: ["# Adjacent 5", "# Adjacent 6", "# Adjacent 7", "# Adjacent 8"].join("\n"),
-					},
-				]),
-				true,
-			);
-			const output = plain(assistant.render(80));
-			const titleRows = output.filter((row) => row.includes("Thinking"));
-			const labelRows = output.filter((row) => row.includes("Adjacent"));
-			expect(titleRows).toHaveLength(1);
-			expect(labelRows).toHaveLength(mode === "rail" ? 8 : 5);
-			expect(labelRows.at(0)).toContain(mode === "rail" ? "Adjacent 1" : "Adjacent 4");
-			expect(labelRows.at(-1)).toContain("Adjacent 8");
-			const titleIndex = output.findIndex((row) => row.includes("Thinking"));
-			expect(output.slice(titleIndex, titleIndex + labelRows.length + 1)).not.toContain("");
-		},
-	);
-
-	it("marks only an actually open final thinking run in exact supported streaming layouts", () => {
-		bridgeSourceLoadedMarkdownIdentity();
-		for (const mode of ["rail", "tree"] as const) {
-			const value = controller({ enabled: true, mode });
-			expect(value.startSession(context().ctx)).toEqual({ applied: true });
-			const fixtures = [
-				{
-					name: "thinking→text→thinking",
-					content: [
-						{ type: "thinking" as const, thinking: "# Before" },
-						{ type: "text" as const, text: "boundary" },
-						{ type: "thinking" as const, thinking: "# After" },
-					],
-					rail: [" │ Thinking", " │ Before", " boundary", " │ Thinking", " │ • After"],
-					tree: [" ┆ Thinking", " └─ · Before", " boundary", " ┆ Thinking", " └─ • After"],
-				},
-				{
-					name: "thinking→tool→thinking",
-					content: [
-						{ type: "thinking" as const, thinking: "# Before" },
-						{ type: "toolCall" as const, id: "tool", name: "read", arguments: {} },
-						{ type: "thinking" as const, thinking: "# After" },
-					],
-					rail: [" │ Thinking", " │ Before", " │ Thinking", " │ • After"],
-					tree: [" ┆ Thinking", " └─ · Before", " ┆ Thinking", " └─ • After"],
-				},
-				{
-					name: "thinking→text",
-					content: [
-						{ type: "thinking" as const, thinking: "# Before" },
-						{ type: "text" as const, text: "boundary" },
-					],
-					rail: [" │ Thinking", " │ Before", " boundary"],
-					tree: [" ┆ Thinking", " └─ · Before", " boundary"],
-				},
-			] as const;
-			for (const fixture of fixtures) {
-				const assistant = component();
-				assistant.updateContent(messageWithContent([...fixture.content]), true);
-				const exactRows = plain(assistant.render(80)).filter(Boolean);
-				expect(exactRows, `${mode} ${fixture.name}`).toEqual(fixture[mode]);
-			}
-			value.shutdown();
-			controllers.delete(value);
-		}
 	});
 
 	it("does not invoke an accessor setter that mutates native children before throwing", () => {
@@ -1587,7 +916,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(setter).not.toHaveBeenCalled();
 		expect(children).toBe(originalChildren);
 		expect(children.map((child) => child.constructor.name)).toEqual(["Spacer", "Markdown"]);
-		expect(children.some((child) => child.constructor.name === "ThinkingStepsRows")).toBe(false);
+		expect(children.some((child) => child.constructor.name === "ThinkingLook")).toBe(false);
 		expect(value.diagnostics.trackedComponents).toBe(0);
 	});
 
@@ -1612,7 +941,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 					Object.setPrototypeOf(container, inherited);
 				}
 			});
-			const value = controller({ enabled: true, mode: "tree" });
+			const value = controller({ enabled: true, mode: "steps" });
 			value.startSession(context().ctx);
 			const assistant = component();
 			assistant.updateContent(message("# Native identity"), true);
@@ -1621,7 +950,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			expect(container.children).toBe(originalChildren);
 			const output = plain(assistant.render(80)).join("\n");
 			expect(output).toContain("Native identity");
-			expect(output).not.toMatch(/[│┆][ •]? Thinking|[└├]─/);
+			expect(output).not.toMatch(/Thinking ·|[└├]─/);
 			expect(value.diagnostics.trackedComponents).toBe(0);
 		},
 	);
@@ -1634,7 +963,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 				throw marker;
 			},
 		});
-		const value = controller({ enabled: true, mode: "tree" });
+		const value = controller({ enabled: true, mode: "steps" });
 		value.startSession(context().ctx);
 		let caught: unknown;
 		try {
@@ -1646,17 +975,12 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.diagnostics.trackedComponents).toBe(0);
 	});
 
-	it.each([
-		["rail", "hidden"],
-		["rail", "no-thinking"],
-		["tree", "hidden"],
-		["tree", "no-thinking"],
-	] as const)(
-		"drops stale %s state when an authoritative %s predecessor mutates then throws",
-		(mode, transition) => {
+	it.each(MODES)(
+		"drops stale %s state when an authoritative predecessor mutates then throws",
+		(mode) => {
 			bridgeSourceLoadedMarkdownIdentity();
 			const native = prototype.updateContent;
-			const marker = { source: `${mode}-${transition}` };
+			const marker = { source: mode };
 			let throwAfterMutation = false;
 			Object.defineProperty(prototype, "updateContent", {
 				...Object.getOwnPropertyDescriptor(prototype, "updateContent"),
@@ -1675,10 +999,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			assistant.updateContent(stale, true);
 			expect(value.diagnostics).toMatchObject({ trackedComponents: 1, activeComponents: 1 });
 
-			const authoritative =
-				transition === "hidden" ? stale : message("", 84_001, "Authoritative text after failure");
-			if (transition === "hidden")
-				(assistant as unknown as { hideThinkingBlock: boolean }).hideThinkingBlock = true;
+			const authoritative = message("", 84_001, "Authoritative text after failure");
 			throwAfterMutation = true;
 			let caught: unknown;
 			try {
@@ -1699,65 +1020,37 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			value.shutdown();
 			expect(requestRender).not.toHaveBeenCalled();
 			const output = plain(assistant.render(80)).join("\n");
-			if (transition === "hidden") {
-				expect(output).toContain("Thinking...");
-				expect(output).not.toContain("Stale custom thinking");
-			} else {
-				expect(output).toContain("Authoritative text after failure");
-				expect(output).not.toContain("Stale custom thinking");
-			}
+			expect(output).toContain("Authoritative text after failure");
+			expect(output).not.toContain("Stale custom thinking");
 		},
 	);
 
-	it.each(["rail", "tree"] as const)(
-		"drops %s ownership after a visible-to-native-hidden authoritative host update",
+	it.each(["tail", "steps", "rail"] as const)(
+		"says only that it thinks in %s while Pi hides thinking, and gives Pi its label back",
 		(mode) => {
 			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
+			const host = context();
+			const value = controller({ enabled: true, mode }, () => 81_000);
+			value.startSession(host.ctx);
 			const assistant = component(false);
-			const current = message("# Visible\n# Latest", 81_000);
+			const current = message("**Private topic**\n\nprivate words", 80_000);
 			assistant.updateContent(current, true);
-			expect(value.diagnostics.trackedComponents).toBe(1);
 			assistant.setHideThinkingBlock(true);
 			assistant.updateContent(current, true);
-			expect(value.diagnostics).toMatchObject({ trackedComponents: 0, activeComponents: 0 });
-			expect((value as unknown as { timings: Map<number, unknown> }).timings.has(81_000)).toBe(
-				false,
-			);
+			expect(plain(assistant.render(80)).filter(Boolean)).toEqual(["  Thinking · 1s"]);
+			assistant.updateContent(current, false);
+			expect(plain(assistant.render(80)).filter(Boolean)).toEqual(["  Thought for 1s"]);
+			// Asking for it still opens it.
+			host.input("\x14");
+			expect(plain(assistant.render(80)).join("\n")).toContain("private words");
 			value.shutdown();
 			const rendered = plain(assistant.render(80)).join("\n");
 			expect(rendered).toContain("Thinking...");
-			expect(rendered).not.toContain("Visible");
+			expect(rendered).not.toContain("rivate");
 		},
 	);
 
-	it.each(["rail", "tree"] as const)(
-		"does not replay stale visible %s args when native-hidden ownership is displaced",
-		(mode) => {
-			bridgeSourceLoadedMarkdownIdentity();
-			const value = controller({ enabled: true, mode });
-			value.startSession(context().ctx);
-			const assistant = component(false);
-			const current = message("# Stale visible", 82_000);
-			assistant.updateContent(current, true);
-			assistant.setHideThinkingBlock(true);
-			assistant.updateContent(current, true);
-			const zentuiWrapper = prototype.updateContent;
-			Object.defineProperty(prototype, "updateContent", {
-				...Object.getOwnPropertyDescriptor(prototype, "updateContent"),
-				value: function successor(this: unknown, ...args: unknown[]) {
-					return Reflect.apply(zentuiWrapper, this, args);
-				},
-			});
-			expect(value.state.displaced).toBe(true);
-			const rendered = plain(assistant.render(80)).join("\n");
-			expect(rendered).toContain("Thinking...");
-			expect(rendered).not.toContain("Stale visible");
-		},
-	);
-
-	it.each(["streaming", "rail", "tree"] as const)(
+	it.each(MODES)(
 		"drops %s ownership on an authoritative thinking-to-no-thinking update",
 		(mode) => {
 			bridgeSourceLoadedMarkdownIdentity();
@@ -1834,7 +1127,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 					return result;
 				},
 			});
-			const config: ThinkingStepsComponentConfig = {
+			const config: Config = {
 				enabled: true,
 				mode: "streaming",
 			};
@@ -1861,7 +1154,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("omits the expansion hint when a live render does not overflow", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1879,7 +1172,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1914,7 +1207,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -1950,7 +1243,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("refreshes Pi's latest visible↔hidden preference on every host update and restores ownership", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2002,7 +1295,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("honors discovered remaps, falls back only without a definition, and ignores key releases", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2047,7 +1340,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("accepts symbol and modified-symbol bindings and uses labels only when provided", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2087,7 +1380,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 	});
 
 	it("rejects empty and nonstring bindings and deactivates on a throwing matcher", () => {
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2103,7 +1396,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 			});
 			expect(value.state).toMatchObject({
 				rendererAvailable: true,
-				streamingAvailable: false,
+				toggleAvailable: false,
 				active: false,
 			});
 			value.shutdown();
@@ -2132,7 +1425,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(host.input("\x19")).toBeUndefined();
 		expect(throwing.state).toMatchObject({
 			rendererAvailable: true,
-			streamingAvailable: false,
+			toggleAvailable: false,
 			active: false,
 			reason: "Pi's thinking-toggle matcher failed at runtime",
 		});
@@ -2145,7 +1438,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		bridgeSourceLoadedMarkdownIdentity();
 		vi.useFakeTimers();
 		vi.setSystemTime(10_000);
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2180,8 +1473,85 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 		expect(value.diagnostics.activeComponents).toBe(0);
 	});
 
+	it.each(MODES)("times and shows every stretch of thinking in %s by itself", (mode) => {
+		bridgeSourceLoadedMarkdownIdentity();
+		let now = 10_000;
+		const host = context();
+		const value = controller({ enabled: true, mode }, () => now);
+		value.startSession(host.ctx);
+		const assistant = component();
+		const at = (seconds: number, type: string, ...content: AssistantMessage["content"]) => {
+			now = 10_000 + seconds * 1_000;
+			const current = messageWithContent(content, 10_000);
+			(current as { stopReason: string }).stopReason = "pending";
+			if (type === "start") value.beginMessage({ message: current });
+			value.updateMessage({ message: current, assistantMessageEvent: { type } });
+			assistant.updateContent(current, true);
+			return plain(assistant.render(80)).filter((row) => /Think|Thought|word/.test(row));
+		};
+		const first = { type: "thinking" as const, thinking: "First words." };
+		const answer = { type: "text" as const, text: "An answer." };
+		const second = { type: "thinking" as const, thinking: "Second words." };
+		at(0, "start", first);
+		at(3, "thinking_delta", first);
+		at(4, "text_delta", first, answer);
+		const live = at(20, "thinking_start", first, answer, second);
+		expect(live[0]).toMatch(mode === "streaming" ? /Thought for 4\.0s/ : /Thought for 4s/);
+		expect(live[1]).toMatch(mode === "streaming" ? /Thinking 0\.0s/ : /Thinking · 1s/);
+		expect(live[2]).toContain("Second words.");
+		at(22, "text_delta", first, answer, second, { type: "text", text: "Done." });
+		now = 90_000;
+		const done = plain(assistant.render(80)).filter((row) => row.includes("Thought"));
+		expect(done).toHaveLength(2);
+		expect(done[0]).toMatch(/Thought for 4(\.0)?s/);
+		expect(done[1]).toMatch(/Thought for 2(\.0)?s/);
+		// Pi's key opens both, and closes both again.
+		host.input("\x14");
+		const opened = plain(assistant.render(80)).join("\n");
+		expect(opened).toContain("First words.");
+		expect(opened).toContain("Second words.");
+		host.input("\x14");
+		expect(plain(assistant.render(80)).filter((row) => row.includes("Thought"))).toEqual(done);
+	});
+
+	it.each(["tail", "steps", "rail"] as const)(
+		"opens one stretch of %s on a click in Pi's own mouse region, until the key closes all",
+		(mode) => {
+			bridgeSourceLoadedMarkdownIdentity();
+			const host = context();
+			const value = controller({ enabled: true, mode });
+			value.startSession(host.ctx);
+			const assistant = component();
+			assistant.updateContent(
+				messageWithContent([
+					{ type: "thinking", thinking: "First words. Hidden one." },
+					{ type: "text", text: "An answer." },
+					{ type: "thinking", thinking: "Second words. Hidden two." },
+				]),
+				false,
+			);
+			const region = (
+				assistant as unknown as {
+					contentContainer: { children: Array<{ handleMouse?: (event: object) => unknown }> };
+				}
+			).contentContainer.children.filter((child) => child.handleMouse)[0];
+			const text = () => plain(assistant.render(80)).join("\n");
+			expect(text()).not.toContain("Hidden");
+			expect(region?.handleMouse?.({ type: "click", button: "left", x: 0, y: 0 })).toMatchObject({
+				handled: true,
+			});
+			expect(text()).toContain("Hidden one.");
+			expect(text()).not.toContain("Hidden two.");
+			host.input("\x14");
+			expect(text()).toContain("Hidden one.");
+			expect(text()).toContain("Hidden two.");
+			host.input("\x14");
+			expect(text()).not.toContain("Hidden");
+		},
+	);
+
 	it("bounds current-session timings even for text-only assistant events", () => {
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2201,7 +1571,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("derives a pending live render without a boolean argument and keeps completed messages settled", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2221,7 +1591,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("logically displaces an older same-adapter controller while preserving the shared wrapper", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2264,7 +1634,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("aborts a failed multi-component fold and restores every original hidden state once", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2311,7 +1681,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 				this.contentContainer = { children: [] };
 			},
 		});
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};
@@ -2326,7 +1696,7 @@ describe("Thinking (Experimental) private assistant decorator", () => {
 
 	it("fails open on foreign displacement and compare-and-swap cleanup preserves the successor", () => {
 		bridgeSourceLoadedMarkdownIdentity();
-		const config: ThinkingStepsComponentConfig = {
+		const config: Config = {
 			enabled: true,
 			mode: "streaming",
 		};

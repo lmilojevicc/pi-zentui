@@ -733,7 +733,7 @@ describe("Pi docs compliance", () => {
 	it("does not register a public Thinking Markdown transformer or command", async () => {
 		writeFileSync(
 			join(isolatedAgentDir.path, "zentui.json"),
-			JSON.stringify({ components: { thinkingSteps: { enabled: false, mode: "tree" } } }),
+			JSON.stringify({ components: { thinkingSteps: { enabled: false, mode: "steps" } } }),
 		);
 		const commands = new Map<string, unknown>();
 		const handlers = loadExtension({ commands });
@@ -752,7 +752,7 @@ describe("Pi docs compliance", () => {
 		const configPath = join(isolatedAgentDir.path, "zentui.json");
 		writeFileSync(
 			configPath,
-			JSON.stringify({ components: { thinkingSteps: { enabled: false, mode: "tree" } } }),
+			JSON.stringify({ components: { thinkingSteps: { enabled: false, mode: "steps" } } }),
 		);
 		const nativeUpdate = AssistantMessageComponent.prototype.updateContent;
 		const handlers = loadExtension();

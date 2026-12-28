@@ -57,6 +57,9 @@ import {
 	type SelectorBordersComponentConfig,
 	type SeparatorStyle,
 	type ThinkingStepsComponentConfig,
+	THINKING_ICONS,
+	THINKING_STEPS_MODES,
+	type ThinkingIcon,
 	type ThinkingStepsMode,
 	type ToolDisplayComponentPatch,
 	type UserMessageStyle,
@@ -92,20 +95,27 @@ import {
 	SETTINGS_PREVIEW_MAX_WIDTH,
 } from "./settings-previews.ts";
 import { EDITOR_BORDER_FALLBACK, renderStyleForSourceOrFallback, safeThemeFg } from "./style.ts";
-import { formatThinkingStatus, thinkingStatusLabels } from "./thinking-status.ts";
-import type { ToolDisplayStatus } from "./tool-display/controller.ts";
-import { toolDisplayPresetPatch } from "./tool-display/presets.ts";
 import {
-	BASH_OUTPUT_MODES,
+	formatThinkingStatus,
+	thinkingModeLabels,
+	thinkingStatusLabels,
+} from "./thinking-status.ts";
+import type { ToolDisplayStatus } from "./tool-display/controller.ts";
+import { lookForKind, presetLook } from "./tool-display/presets.ts";
+import {
 	BASH_SYNTAX_MODES,
+	RUNNING_ICONS,
+	STATUS_ICON_SETS,
 	BUILTIN_TOOL_NAMES,
+	DEFAULT_TOOL_DISPLAY_CONFIG,
 	DIFF_INDICATOR_MODES,
 	DIFF_VIEW_MODES,
-	MCP_OUTPUT_MODES,
-	READ_OUTPUT_MODES,
-	SEARCH_OUTPUT_MODES,
+	looksForKind,
 	TOOL_DISPLAY_PRESETS,
+	TOOL_KINDS,
 	type ToolDisplayConfig,
+	type ToolKind,
+	type ToolLook,
 } from "./tool-display/types.ts";
 import {
 	buildWorkingLinePreviewFrames,
@@ -181,15 +191,11 @@ const workingLinePlacementLabels: Record<WorkingLinePlacement, string> = {
 };
 const workingLinePlacementValues = Object.values(workingLinePlacementLabels);
 const workingLineTextAnimationValues: WorkingLineTextAnimation[] = ["classic", "kitt", "disabled"];
-const thinkingStepsModeLabels: Record<ThinkingStepsMode, string> = {
-	rail: "Rail",
-	tree: "Tree",
-	streaming: "Streaming",
-};
-const thinkingStepsModeValues = (startupMode: ThinkingStepsMode): string[] => {
-	if (startupMode === "streaming") return ["Streaming", "Tree", "Rail"];
-	if (startupMode === "rail") return ["Rail", "Tree", "Streaming"];
-	return ["Tree", "Rail", "Streaming"];
+const thinkingIconLabels: Record<ThinkingIcon, string> = {
+	none: "None",
+	star: "✻",
+	dot: "•",
+	edge: "None, left edge",
 };
 
 const settingsSections = [
@@ -263,8 +269,8 @@ type SettingsOutcome =
 type ThinkingControllerState = Readonly<{
 	available: boolean;
 	rendererAvailable?: boolean;
-	streamingAvailable?: boolean;
-	streamingPoisoned?: boolean;
+	toggleAvailable?: boolean;
+	togglePoisoned?: boolean;
 	active: boolean;
 	activeMode?: ThinkingStepsMode;
 	startup: Readonly<ThinkingStepsComponentConfig>;
@@ -285,7 +291,7 @@ function experimentalThinkingCapability(
 		: {
 				available: capability.available,
 				active: false,
-				startup: { enabled: false, mode: "tree" },
+				startup: { enabled: false, mode: "steps", icon: "none" },
 				displaced: false,
 				restartRequired: false,
 			};
@@ -360,7 +366,7 @@ const sectionLabels: Record<SettingsSection, string> = {
 	appearance: "Appearance",
 	editor: "Editor",
 	userMessages: "User messages",
-	thinkingSteps: "Thinking (Experimental)",
+	thinkingSteps: "Thinking",
 	workingLine: "Working line",
 	toolDisplay: "Tool display",
 	footer: "Footer",
@@ -485,9 +491,7 @@ function userMessageStyleId(label: string): UserMessageStyle | undefined {
 	)?.[0];
 }
 function thinkingStepsModeId(label: string): ThinkingStepsMode | undefined {
-	return (Object.entries(thinkingStepsModeLabels) as Array<[ThinkingStepsMode, string]>).find(
-		([, value]) => value === label,
-	)?.[0];
+	return THINKING_STEPS_MODES.find((mode) => thinkingModeLabels[mode] === label);
 }
 function workingLineSpinnerId(label: string): WorkingLineSpinner | undefined {
 	return (Object.entries(workingLineSpinnerLabels) as Array<[WorkingLineSpinner, string]>).find(
@@ -878,7 +882,7 @@ function buildThinkingStepsItems(
 	const thinkingSteps = config.components.thinkingSteps;
 	const controller = experimentalThinkingCapability(capability);
 	const status = formatThinkingStatus(thinkingStatusLabels(thinkingSteps, controller));
-	const enabledDescription = `${status} Live switching supports Streaming → Rail/Tree and Rail ↔ Tree. Entering Streaming, first enable, and re-enable after live disable require restart. Private renderer may break after Pi updates.`;
+	const enabledDescription = `${status} Turning it on needs a restart; styles and icons change live. Pi updates may break this private renderer, and then Pi's own thinking shows.`;
 	return [
 		{
 			id: "thinkingStepsEnabled",
@@ -890,9 +894,17 @@ function buildThinkingStepsItems(
 		{
 			id: "thinkingStepsMode",
 			label: "Mode",
-			description: `${status} Rail shows every parsed label; Tree shows the latest five per contiguous run; both follow Pi thinking visibility, and unsafe or unstructured content remains native. Streaming folds to the latest five host-rendered rows and owns the configured thinking toggle only when active. Incompatibility uses native thinking.`,
-			currentValue: thinkingStepsModeLabels[thinkingSteps.mode],
-			values: thinkingStepsModeValues(controller.startup.mode),
+			description: `${status} Calm tail keeps a title and three rows. Steps lists the headings. Rail adds a rail with a moving light. Streaming shows Pi's last five rows. Finished thinking folds to one row; Pi's thinking key opens it.`,
+			currentValue: thinkingModeLabels[thinkingSteps.mode],
+			values: THINKING_STEPS_MODES.map((mode) => thinkingModeLabels[mode]),
+		},
+		{
+			id: "thinkingStepsIcon",
+			label: "Icon",
+			description:
+				"The mark before the title in Calm tail, Steps and Rail. None lines the text up with tool rows; left edge lines it up with the answer.",
+			currentValue: thinkingIconLabels[thinkingSteps.icon],
+			values: THINKING_ICONS.map((icon) => thinkingIconLabels[icon]),
 		},
 	];
 }
@@ -1039,68 +1051,81 @@ function buildWorkingLineItems(config: PolishedTuiConfig): SettingItem[] {
 
 type ToolDisplayOptionKey = Exclude<
 	keyof ToolDisplayConfig,
-	"enabled" | "style" | "registerToolOverrides" | "builtinRendererOverrides" | "customToolOverrides"
+	"enabled" | "style" | "looks" | "registerToolOverrides" | "customToolOverrides"
 >;
 const bashSyntaxLabels = { semantic: "Semantic", pi: "Host" } as const;
+const statusIconLabels = {
+	material: "Material bold",
+	omp: "OMP",
+	codecompanion: "CodeCompanion",
+	"gh-dash": "gh-dash",
+	kimi: "Kimi Code",
+	qwen: "Qwen Code",
+} as const;
+const runningIconLabels = { icon: "From the icon set", braille: "Braille animation" } as const;
+const hasLook = (
+	config: ToolDisplayConfig,
+	kinds: readonly ToolKind[],
+	...looks: readonly ToolLook[]
+) => kinds.some((kind) => looks.includes(lookForKind(config, kind)));
 const toolDisplayOptions: Array<{
 	key: ToolDisplayOptionKey;
 	label: string;
 	description: string;
 	values: readonly string[];
+	/** Left out while nothing in the current setup uses it. */
+	when?: (config: ToolDisplayConfig) => boolean;
+	/** Fine-tuning that lives in zentui.json; listed only once it differs from its default. */
+	fileOnly?: true;
 }> = [
-	{
-		key: "readOutputMode",
-		label: "Read output",
-		description: "Hidden, summary, or preview.",
-		values: READ_OUTPUT_MODES,
-	},
-	{
-		key: "searchOutputMode",
-		label: "Search output",
-		description: "Grep/find/ls results: hidden, count, or preview.",
-		values: SEARCH_OUTPUT_MODES,
-	},
-	{
-		key: "mcpOutputMode",
-		label: "MCP output",
-		description: "Only exact-name opted-in MCP tools; never auto-discovers ownership.",
-		values: MCP_OUTPUT_MODES,
-	},
-	{
-		key: "bashOutputMode",
-		label: "Bash output",
-		description:
-			"Opencode collapses; summary counts; preview shows lines. Native Bash needs Override Bash renderer consent.",
-		values: BASH_OUTPUT_MODES,
-	},
 	{
 		key: "bashSyntax",
 		label: "Bash syntax",
 		description:
-			"Semantic paints the $ command row lexically by token type; color-only, follows the theme. Host uses the host Bash highlighter. Needs an owned Bash row (Override Bash renderer consent).",
+			"Command colors: Semantic paints each kind of word in theme colors, Host uses Pi's own Bash highlighter.",
 		values: BASH_SYNTAX_MODES.map((mode) => bashSyntaxLabels[mode]),
 	},
 	{
+		key: "statusIcons",
+		when: (config) => hasLook(config, TOOL_KINDS, "card", "tidy", "block"),
+		label: "Status icons",
+		description:
+			"The marks for finished, failed and running calls in Cards, Blocks and Tidy. Kimi Code and Qwen Code use plain text; the others need a Nerd Font and otherwise show ✓, × and •.",
+		values: STATUS_ICON_SETS.map((set) => statusIconLabels[set]),
+	},
+	{
+		key: "runningIcon",
+		when: (config) => hasLook(config, TOOL_KINDS, "card", "tidy", "block"),
+		label: "Running icon",
+		description:
+			"What running calls show in Cards, Blocks and Tidy: the icon from the set above, or a moving braille one. Works with every icon set and needs no Nerd Font.",
+		values: RUNNING_ICONS.map((icon) => runningIconLabels[icon]),
+	},
+	{
 		key: "previewLines",
+		when: (config) => hasLook(config, ["mcp", "other"], "card"),
 		label: "Preview lines",
-		description: "Collapsed preview lines (1–80).",
+		description: "Collapsed output lines of MCP and other tools (1–80).",
 		values: ["4", "8", "12", "16", "24", "32", "80"],
 	},
 	{
 		key: "bashCommandPreviewLines",
 		label: "Bash command preview",
 		description:
-			"Collapsed command lines, each cut at the pane width. Zero shows the full command.",
+			"Opt-in: collapsed command lines, each cut at the pane width. Zero (default) shows the full command.",
 		values: ["0", "1", "2", "3", "5", "10"],
 	},
 	{
 		key: "bashCollapsedLines",
+		when: (config) =>
+			hasLook(config, ["commands"], "card", "block") || hasLook(config, ["codemode"], "card"),
 		label: "Bash collapsed lines",
-		description: "Opencode Bash output lines (0–80).",
+		description: "Collapsed output lines of commands and scripts (0–80).",
 		values: ["0", "5", "10", "15", "20", "30", "80"],
 	},
 	{
 		key: "expandedPreviewMaxLines",
+		fileOnly: true,
 		label: "Expanded preview limit",
 		description: "Expanded text lines (0–20000); zero uses the renderer safety cap.",
 		values: ["0", "1000", "4000", "10000", "20000"],
@@ -1113,12 +1138,14 @@ const toolDisplayOptions: Array<{
 	},
 	{
 		key: "diffIndicatorMode",
+		fileOnly: true,
 		label: "Diff indicators",
 		description: "Bars, classic +/− markers, or none.",
 		values: DIFF_INDICATOR_MODES,
 	},
 	{
 		key: "diffSplitMinWidth",
+		fileOnly: true,
 		label: "Split minimum width",
 		description: "Auto split threshold (70–240 columns).",
 		values: ["70", "100", "120", "160", "200", "240"],
@@ -1131,36 +1158,42 @@ const toolDisplayOptions: Array<{
 	},
 	{
 		key: "diffWordWrap",
+		fileOnly: true,
 		label: "Diff word wrap",
 		description: "Wrap rather than clip long diff lines.",
 		values: featureStateValues,
 	},
-	{
-		key: "showTruncationHints",
-		label: "Truncation hints",
-		description: "Show optional backend truncation metadata.",
-		values: featureStateValues,
-	},
 ];
 const toolDisplayPresetLabels = {
-	native: "Native",
-	opencode: "Opencode",
-	balanced: "Balanced",
-	verbose: "Verbose",
+	cards: "Cards",
+	blocks: "Blocks",
+	tidy: "Tidy",
 } as const;
+const toolLookLabels: Record<ToolLook, string> = {
+	card: "Slim card",
+	block: "Block",
+	tidy: "Tidy",
+	pi: "Leave to Pi",
+};
+const toolKindSettings: Record<ToolKind, { label: string; description: string }> = {
+	commands: { label: "Commands look", description: "Bash commands and their output." },
+	edits: { label: "Edits look", description: "Edits and writes. Every look shows the same diff." },
+	reads: { label: "Reads look", description: "Read, grep, find and ls." },
+	mcp: { label: "MCP look", description: "MCP tools." },
+	codemode: { label: "Codemode look", description: "Scripts and the calls they make." },
+	other: {
+		label: "Other tools look",
+		description:
+			"Tools that have no look of their own, removed ones included. A tool that brings its own look keeps it.",
+	},
+};
+const toolLookFromPreset = (look: ToolLook) => `Preset (${toolLookLabels[look]})`;
 function buildToolDisplayItems(
 	config: PolishedTuiConfig,
 	status: ToolDisplayStatus,
+	focusId?: string,
 ): SettingItem[] {
 	const owner = config.components.toolDisplay;
-	const preset =
-		owner.style === "native"
-			? "Native"
-			: TOOL_DISPLAY_PRESETS.find((id) =>
-					Object.entries(toolDisplayPresetPatch(id)).every(
-						([key, value]) => owner[key as keyof ToolDisplayConfig] === value,
-					),
-				);
 	const statusText = !status.available
 		? "Renderer API unavailable; native retained."
 		: status.active
@@ -1178,40 +1211,57 @@ function buildToolDisplayItems(
 			id: "toolDisplayPreset",
 			label: "Preset",
 			description:
-				"Select modes and line counts only. Native delegates; Custom means edited preset values.",
-			currentValue:
-				preset === "Native" ? preset : preset ? toolDisplayPresetLabels[preset] : "Custom",
+				"Cards is close to OMP, Blocks to OpenCode, Tidy to pi-tidy. Custom means a kind of tool has a look of its own.",
+			currentValue: Object.keys(owner.looks).length
+				? "Custom"
+				: toolDisplayPresetLabels[owner.style],
 			values: Object.values(toolDisplayPresetLabels),
 		},
-		{
-			id: "toolDisplayOverrideBash",
-			label: "Override Bash renderer",
-			description:
-				"Explicitly replaces existing rendering for native Bash, not execution. Off retains the predecessor; consent stays dormant while disabled/native.",
-			currentValue: featureValue(owner.builtinRendererOverrides.bash === true),
-			values: featureStateValues,
-		},
-		...toolDisplayOptions.map(({ key, label, description, values }) => {
+		...TOOL_KINDS.map((kind) => {
+			const fromPreset = toolLookFromPreset(presetLook(owner.style, kind));
+			const chosen = owner.looks[kind];
+			return {
+				id: `toolDisplayLook:${kind}`,
+				label: toolKindSettings[kind].label,
+				description: toolKindSettings[kind].description,
+				currentValue: chosen ? toolLookLabels[chosen] : fromPreset,
+				values: [fromPreset, ...looksForKind(kind).map((look) => toolLookLabels[look])],
+			};
+		}),
+		...toolDisplayOptions.flatMap(({ key, label, description, values, when, fileOnly }) => {
 			const value = owner[key];
+			// The row being changed stays, even when its new value would hide it.
+			if (
+				`toolDisplayOption:${key}` !== focusId &&
+				(when?.(owner) === false || (fileOnly && value === DEFAULT_TOOL_DISPLAY_CONFIG[key]))
+			)
+				return [];
 			const currentValue =
 				key === "bashSyntax"
 					? bashSyntaxLabels[owner.bashSyntax]
-					: typeof value === "boolean"
-						? featureValue(value)
-						: String(value);
-			return {
-				id: `toolDisplayOption:${key}`,
-				label,
-				description,
-				currentValue,
-				values: values.includes(currentValue) ? [...values] : [currentValue, ...values],
-			};
+					: key === "statusIcons"
+						? statusIconLabels[owner.statusIcons]
+						: key === "runningIcon"
+							? runningIconLabels[owner.runningIcon]
+							: typeof value === "boolean"
+								? featureValue(value)
+								: String(value);
+			return [
+				{
+					id: `toolDisplayOption:${key}`,
+					label,
+					description,
+					currentValue,
+					values: values.includes(currentValue) ? [...values] : [currentValue, ...values],
+				},
+			];
 		}),
-		...BUILTIN_TOOL_NAMES.map((name) => ({
+		...BUILTIN_TOOL_NAMES.filter(
+			(name) => !owner.registerToolOverrides[name] || focusId === `toolDisplayBuiltin:${name}`,
+		).map((name) => ({
 			id: `toolDisplayBuiltin:${name}`,
 			label: `${name} renderer`,
-			description:
-				"Allow eligible native builtin rendering only; never changes tool execution or activation.",
+			description: `Off leaves ${name} to Pi. How the tool runs never changes.`,
 			currentValue: featureValue(owner.registerToolOverrides[name]),
 			values: featureStateValues,
 		})),
@@ -1490,6 +1540,7 @@ function buildSectionItems(
 	active: ReadonlyMap<string, string>,
 	thinkingStepsCapability: ThinkingStepsSettingsCapability,
 	toolDisplayStatus: ToolDisplayStatus,
+	focusId?: string,
 ): SettingItem[] {
 	switch (section) {
 		case "appearance":
@@ -1512,7 +1563,7 @@ function buildSectionItems(
 		case "workingLine":
 			return buildWorkingLineItems(config);
 		case "toolDisplay":
-			return buildToolDisplayItems(config, toolDisplayStatus);
+			return buildToolDisplayItems(config, toolDisplayStatus, focusId);
 		case "footer":
 			return [
 				...buildFooterItems(config),
@@ -1589,9 +1640,9 @@ function markDormantItems(
 		if (
 			section === "toolDisplay" &&
 			item.id !== "toolDisplayEnabled" &&
-			(!config.components.toolDisplay.enabled || config.components.toolDisplay.style === "native")
+			!config.components.toolDisplay.enabled
 		)
-			reason = "Tool display disabled/native";
+			reason = "Tool display disabled";
 		if (section === "editor" && item.id !== "editorEnabled" && !editor.enabled)
 			reason = "Editor disabled";
 		else if (
@@ -1933,8 +1984,8 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 								deps.getToolDisplayStatus?.() ?? {
 									available: false,
 									active: false,
-									bashRequiresOverride: true,
 								},
+								focusId,
 							);
 							if (deps.skinOnly && activeSection === "footer") {
 								for (const item of items) {
@@ -2219,14 +2270,23 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 												throw new Error("Tool display settings integration unavailable");
 											let patch: ToolDisplayComponentPatch;
 											if (id === "toolDisplayEnabled" && enabled !== undefined) patch = { enabled };
-											else if (id === "toolDisplayOverrideBash" && enabled !== undefined)
-												patch = { builtinRendererOverrides: { bash: enabled ? true : null } };
 											else if (id === "toolDisplayPreset") {
-												const style = (
-													Object.keys(toolDisplayPresetLabels) as Array<ToolDisplayConfig["style"]>
-												).find((key) => toolDisplayPresetLabels[key] === newValue);
+												const style = TOOL_DISPLAY_PRESETS.find(
+													(preset) => toolDisplayPresetLabels[preset] === newValue,
+												);
 												if (!style) return;
-												patch = style === "native" ? { style } : toolDisplayPresetPatch(style);
+												// A preset is a fresh start for every kind of tool.
+												patch = {
+													style,
+													looks: Object.fromEntries(TOOL_KINDS.map((kind) => [kind, null])),
+												};
+											} else if (id.startsWith("toolDisplayLook:")) {
+												const kind = TOOL_KINDS.find((kind) => id === `toolDisplayLook:${kind}`);
+												if (!kind) return;
+												const look = looksForKind(kind).find(
+													(look) => toolLookLabels[look] === newValue,
+												);
+												patch = { looks: { [kind]: look ?? null } };
 											} else if (id.startsWith("toolDisplayBuiltin:")) {
 												const name = BUILTIN_TOOL_NAMES.find(
 													(name) => id === `toolDisplayBuiltin:${name}`,
@@ -2244,6 +2304,18 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 													);
 													if (!selected) return;
 													patch = { bashSyntax: selected };
+												} else if (option.key === "statusIcons") {
+													const selected = STATUS_ICON_SETS.find(
+														(set) => statusIconLabels[set] === newValue,
+													);
+													if (!selected) return;
+													patch = { statusIcons: selected };
+												} else if (option.key === "runningIcon") {
+													const selected = RUNNING_ICONS.find(
+														(icon) => runningIconLabels[icon] === newValue,
+													);
+													if (!selected) return;
+													patch = { runningIcon: selected };
 												} else {
 													const current = deps.getConfig().components.toolDisplay[option.key];
 													const validValues =
@@ -2274,7 +2346,7 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 										if (id === "thinkingStepsEnabled" && enabled !== undefined) {
 											const result = deps.setThinkingStepsComponent({ enabled }, ctx);
 											settingsList = makeSettingsList("thinkingStepsEnabled");
-											notifyChange("Thinking (Experimental)", newValue, result);
+											notifyChange("Thinking", newValue, result);
 											return;
 										}
 										const selectedThinkingStepsMode =
@@ -2285,7 +2357,17 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 												ctx,
 											);
 											settingsList = makeSettingsList("thinkingStepsMode");
-											notifyChange("Thinking (Experimental)", newValue, result);
+											notifyChange("Thinking", newValue, result);
+											return;
+										}
+										if (id === "thinkingStepsIcon") {
+											const icon = THINKING_ICONS.find(
+												(icon) => thinkingIconLabels[icon] === newValue,
+											);
+											if (!icon) return;
+											const result = deps.setThinkingStepsComponent({ icon }, ctx);
+											settingsList = makeSettingsList("thinkingStepsIcon");
+											notifyChange("Thinking icon", newValue, result);
 											return;
 										}
 										if (id === "workingLineEnabled" && enabled !== undefined) {

@@ -166,11 +166,6 @@ export const BASH_ROLE_BORROWS: Readonly<Partial<Record<BashRole, readonly BashR
 	quiet: ["structural"],
 };
 
-/** Every primary and fallback theme token the semantic palette can sample. */
-export const BASH_SYNTAX_THEME_TOKENS: readonly string[] = [
-	...new Set(BASH_ROLE_ORDER.flatMap((role) => BASH_ROLE_TOKENS[role])),
-];
-
 export const BASH_KIND_ROLES: Readonly<Record<BashTokenKind, BashRole | null>> = {
 	command: "verb",
 	builtin: "verb",
@@ -2103,7 +2098,7 @@ export function tokenizeBash(text: string): BashToken[] {
 }
 
 const SGR_CHANNEL = "(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})";
-// Keep the accepted palette form identical to what the display validator accepts.
+// The only palette colors accepted: complete foreground sequences.
 const FOREGROUND_SGR = new RegExp(
 	`^(?:\\x1b\\[(?:3[0-7]|9[0-7]|38;5;${SGR_CHANNEL}|38;2;${SGR_CHANNEL};${SGR_CHANNEL};${SGR_CHANNEL})m)+$`,
 );
@@ -2356,7 +2351,7 @@ export function paintBashBatch(batch: BashTokenBatch, palette: BashPalette): str
 	return output;
 }
 
-/** Public object-token entry point; the display path uses `paintBashBatch`. */
+/** Paint tokens from `tokenizeBash`. */
 export function paintBash(tokens: readonly BashToken[], palette: BashPalette): string {
 	let source = "";
 	const kinds: number[] = [];
@@ -2367,24 +2362,4 @@ export function paintBash(tokens: readonly BashToken[], palette: BashPalette): s
 		source += token.text;
 	}
 	return paintBashBatch({ source, kinds, starts }, palette);
-}
-
-/**
- * Stable non-object revision signature for hosts without `theme.colors`. It compares
- * raw theme samples instead of resolving/validating a palette color: the signature only
- * gates cache reuse, palette validation already happened on the cold miss, and a live
- * in-place theme mutation stays observable on every warm hit.
- */
-export function bashThemeSignature(theme: BashPaletteTheme, tokens: readonly string[]): string {
-	let signature = "";
-	for (const token of tokens) {
-		try {
-			signature += `${
-				typeof theme.getFgAnsi === "function" ? theme.getFgAnsi(token) : theme.fg(token, "")
-			}\u0000`;
-		} catch {
-			signature += "\u0000";
-		}
-	}
-	return signature;
 }

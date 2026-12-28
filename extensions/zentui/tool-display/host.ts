@@ -1,27 +1,21 @@
 import * as host from "@earendil-works/pi-coding-agent";
 import type { CodeHighlighter } from "./bounds.ts";
-import type { ToolRenderers } from "./host-contract.ts";
-import { BUILTIN_TOOL_NAMES, type BuiltinToolName } from "./types.ts";
 
-/** Public factory identities from this host's module mapping; older hosts fail open. */
-export function nativeToolRenderers(cwd: string): Partial<Record<BuiltinToolName, ToolRenderers>> {
-	const exports = host as unknown as Record<string, unknown>;
-	const renderers: Partial<Record<BuiltinToolName, ToolRenderers>> = {};
-	for (const name of BUILTIN_TOOL_NAMES) {
-		const factory = exports[`create${name[0].toUpperCase()}${name.slice(1)}ToolDefinition`];
-		if (typeof factory !== "function") continue;
-		try {
-			renderers[name] = factory(cwd) as ToolRenderers;
-		} catch {
-			// Construction is a no-execution probe, never a compatibility execution wrapper.
-		}
+/** Code as colored lines, or plain lines when the language is unknown to this host. */
+export function codeLines(text: string, language: string | undefined): string[] {
+	try {
+		if (language && typeof host.highlightCode === "function")
+			return host.highlightCode(text, language);
+	} catch {
+		// Uncolored code is still readable.
 	}
-	return renderers;
+	return text.split("\n");
 }
-
-/** Public highlightCode and real tool callbacks share Pi's active theme; never mutate it. */
-export const bashCommandHighlighter: ((text: string) => string[]) | undefined =
-	typeof host.highlightCode === "function" ? (text) => host.highlightCode(text, "bash") : undefined;
+export function languageOf(path: string): string | undefined {
+	return typeof host.getLanguageFromPath === "function"
+		? host.getLanguageFromPath(path)
+		: undefined;
+}
 
 export const toolDisplayHighlighter: CodeHighlighter | undefined =
 	typeof host.highlightCode === "function" && typeof host.getLanguageFromPath === "function"

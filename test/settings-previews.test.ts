@@ -273,18 +273,18 @@ describe("settings previews", () => {
 		expect(disabledOutput).not.toContain("preview");
 	});
 
-	it("renders all Rail labels and the latest five Tree labels through native Markdown rows", () => {
+	it.each([
+		["tail", "  Checking who else reads sessions · 7s"],
+		["steps", "  ├─ Finding the session loader"],
+		["rail", "┃ Checking who else reads sessions · 7s"],
+	] as const)("shows %s while it thinks and folded to one row", (mode, row) => {
 		const source = config();
-		for (const mode of ["rail", "tree"] as const) {
-			source.components.thinkingSteps.mode = mode;
-			const output = plain(renderThinkingStepsSettingsPreview(source, theme(), 72));
-			expect(output).toContain(mode === "rail" ? "│ Thinking" : "┆ Thinking");
-			expect(output).toContain(
-				mode === "rail" ? "│ • Verify compatibility" : "└─ • Verify compatibility",
-			);
-			if (mode === "tree") expect(output).not.toContain("Inspect the change");
-			else expect(output).toContain("Inspect the change");
-		}
+		source.components.thinkingSteps.mode = mode;
+		const output = plain(renderThinkingStepsSettingsPreview(source, theme(), 72)).split("\n");
+		expect(output).toContain(row);
+		expect(output.at(-1)).toMatch(/^ {2}Thought for 7s · .*Checking who else reads sessions$/);
+		source.components.thinkingSteps.icon = "star";
+		expect(plain(renderThinkingStepsSettingsPreview(source, theme(), 72))).toContain("✻ Thought");
 	});
 
 	it("renders a pure static Streaming preview with saved/restart/active status", () => {
@@ -296,14 +296,14 @@ describe("settings previews", () => {
 				state: {
 					available: true,
 					active: true,
-					activeMode: "tree",
-					startup: { enabled: true, mode: "tree" },
+					activeMode: "steps",
+					startup: { enabled: true, mode: "steps", icon: "none" },
 					restartRequired: true,
 				},
 			}),
 		);
 		expect(output).toContain("Thinking 7.1s  (configured thinking toggle to expand)");
-		expect(output).toContain("Saved: Streaming · Active: Tree · restart required");
+		expect(output).toContain("Saved: Streaming · Active: Steps · restart required");
 	});
 
 	it.each([
@@ -318,46 +318,26 @@ describe("settings previews", () => {
 				state: {
 					available: true,
 					rendererAvailable: true,
-					streamingAvailable: false,
+					toggleAvailable: false,
 					active: fixture.active,
 					...(fixture.activeMode ? { activeMode: fixture.activeMode } : {}),
-					startup: { enabled: true, mode: "rail" },
+					startup: { enabled: true, mode: "rail", icon: "none" },
 					restartRequired: true,
 					reason: "Pi's terminal input listener is unavailable; restart required",
 				},
 			}),
 		);
 		expect(output).toContain(
-			`Saved: Streaming · ${fixture.expected.replace("active", "Active:").replace("rail", "Rail").replace("native", "Native")} · Streaming unavailable`,
+			`Saved: Streaming · ${fixture.expected.replace("active", "Active:").replace("rail", "Rail").replace("native", "Native")} · Toggle key unavailable`,
 		);
 		expect(output).toContain("Pi's terminal input listener is unavailable");
 		expect(output.match(/restart required/gi)).toHaveLength(1);
 	});
 
-	it("uses direct accent connectors and native thinking/bold Markdown callbacks", () => {
-		const calls: Array<[string, string]> = [];
-		const currentTheme = {
-			...theme(),
-			fg: (color: string, text: string) => {
-				calls.push([color, text]);
-				return text;
-			},
-		} as unknown as Theme;
-		const output = plain(renderThinkingStepsSettingsPreview(config(), currentTheme, 72));
-		expect(output).toContain("┆ Thinking");
-		expect(calls).toEqual(
-			expect.arrayContaining([
-				["accent", "┆ "],
-				["accent", "└─ • "],
-			]),
-		);
-		expect(calls.some(([color]) => color === "thinkingText")).toBe(true);
-	});
-
 	it("keeps unavailable/native status visible while disabled and width-bounded", () => {
 		const current = config();
 		current.components.thinkingSteps.enabled = false;
-		for (const mode of ["rail", "tree", "streaming"] as const) {
+		for (const mode of ["rail", "steps", "streaming"] as const) {
 			current.components.thinkingSteps.mode = mode;
 			const rendered = renderThinkingStepsSettingsPreview(current, theme(), 20, false);
 			expect(rendered.every((row) => visibleWidth(row) <= 20)).toBe(true);
@@ -369,13 +349,11 @@ describe("settings previews", () => {
 		const current = config();
 		current.components.thinkingSteps.mode = "rail";
 		const rail = renderThinkingStepsSettingsPreview(current, theme(0), 72);
-		current.components.thinkingSteps.mode = "tree";
-		const tree = renderThinkingStepsSettingsPreview(current, theme(37), 72);
-		expect(tree).not.toEqual(rail);
-		expect(plain(rail)).toContain("│ Thinking");
-		expect(plain(tree)).toContain("┆ Thinking");
-		expect(plain(rail)).not.toMatch(/Thinking ·|Thinking.*Rail|Thinking.*Tree/);
-		expect(plain(tree)).not.toMatch(/Thinking ·|Thinking.*Rail|Thinking.*Tree/);
+		current.components.thinkingSteps.mode = "steps";
+		const steps = renderThinkingStepsSettingsPreview(current, theme(37), 72);
+		expect(steps).not.toEqual(rail);
+		expect(plain(rail)).toContain("┃ ");
+		expect(plain(steps)).toContain("└─ ");
 	});
 
 	it("sanitizes hostile source and configured icons before trusted preview styling", () => {
