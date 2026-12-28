@@ -100,6 +100,23 @@ describe("working-line border placement controller", () => {
 		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false], [true]]);
 	});
 
+	it("defers restoration when disabled during a non-working host status", () => {
+		let capable = true;
+		let active = true;
+		const h = harness(
+			() => capable,
+			() => active,
+		);
+		h.start();
+		capable = false;
+		h.config.components.workingLine.enabled = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false]]);
+		active = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false], [true]]);
+	});
+
 	it.each(["default", "false", "throws"])("fails above with %s renderer capability", (kind) => {
 		const h = harness(
 			kind === "default"

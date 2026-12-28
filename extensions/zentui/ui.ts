@@ -989,7 +989,7 @@ export class PolishedEditor extends CustomEditor {
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
-	private hostStatusPending = false;
+	private hasBeenFocused = false;
 	private pendingLeadingRows = 0;
 
 	constructor(
@@ -1019,19 +1019,26 @@ export class PolishedEditor extends CustomEditor {
 		// Pi defines focused as an instance field; observe its public focus lifecycle
 		// without shadowing the native cursor's value with a prototype accessor.
 		let focused = this.focused;
+		this.hasBeenFocused = focused;
 		Object.defineProperty(this, "focused", {
 			configurable: true,
 			enumerable: true,
 			get: () => focused,
 			set: (value: boolean) => {
 				focused = value;
-				if (!value) this.reportWorkingLineBorder(false);
+				if (value) this.hasBeenFocused = true;
+				if (!value) {
+					this.reportWorkingLineBorder(false);
+					if (this.hostStatusIndicator?.kind === "working") {
+						queueMicrotask(() => this.onHostStatusChange());
+					}
+				}
 			},
 		});
 		Object.defineProperty(this, "embedWorkingStatus", {
 			configurable: true,
 			enumerable: true,
-			get: () => this.focused || this.hostStatusIndicator !== undefined || this.hostStatusPending,
+			get: () => !this.hasBeenFocused || this.focused || this.hostStatusIndicator !== undefined,
 		});
 		// Resolve subclass prototype overrides before installing the instance adapter.
 		// Their super call reaches the native prototype directly, so translate once.
@@ -1059,12 +1066,12 @@ export class PolishedEditor extends CustomEditor {
 		if (previous === next) return;
 		this.hostStatusIndicator = next;
 		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
-			this.hostStatusPending = true;
-			queueMicrotask(() => {
-				this.hostStatusPending = false;
-				this.onHostStatusChange();
-			});
+			queueMicrotask(() => this.onHostStatusChange());
 		}
+	}
+
+	hostStatusKind(): string | undefined {
+		return this.hostStatusIndicator?.kind;
 	}
 
 	hasActiveNonWorkingHostStatus(): boolean {
@@ -1265,7 +1272,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 	declare readonly setAutocompleteMaxVisible?: (maxVisible: number) => void;
 
 	get embedWorkingStatus(): boolean {
-		return this.focused || this.hostStatusIndicator !== undefined || this.hostStatusPending;
+		return !this.hasBeenFocused || this.focused || this.hostStatusIndicator !== undefined;
 	}
 
 	private readonly mouse = new EditorMouseForwarder();
@@ -1273,7 +1280,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
-	private hostStatusPending = false;
+	private hasBeenFocused = false;
 	private pendingLeadingRows = 0;
 
 	constructor(
@@ -1288,6 +1295,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 		private readonly onMetadataDecorationChange: () => void = () => {},
 		private readonly onHostStatusChange: () => void = () => {},
 	) {
+		this.hasBeenFocused = Boolean(base.focused);
 		if (typeof base.setWorkingStatusIndicator === "function") {
 			try {
 				base.setWorkingStatusIndicator(undefined);
@@ -1325,7 +1333,13 @@ export class WrappedPolishedEditor implements EditorComponent {
 		try {
 			this.base.focused = value;
 		} finally {
-			if (!value) this.reportWorkingLineBorder(false);
+			if (value) this.hasBeenFocused = true;
+			if (!value) {
+				this.reportWorkingLineBorder(false);
+				if (this.hostStatusIndicator?.kind === "working") {
+					queueMicrotask(() => this.onHostStatusChange());
+				}
+			}
 		}
 	}
 
@@ -1407,12 +1421,12 @@ export class WrappedPolishedEditor implements EditorComponent {
 		if (previous === next) return;
 		this.hostStatusIndicator = next;
 		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
-			this.hostStatusPending = true;
-			queueMicrotask(() => {
-				this.hostStatusPending = false;
-				this.onHostStatusChange();
-			});
+			queueMicrotask(() => this.onHostStatusChange());
 		}
+	}
+
+	hostStatusKind(): string | undefined {
+		return this.hostStatusIndicator?.kind;
 	}
 
 	hasActiveNonWorkingHostStatus(): boolean {

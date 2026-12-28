@@ -301,6 +301,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	const repositoryRoots = new RepositoryRootController();
 	let projectRefreshActive = false;
 	let activeTuiContext: ExtensionContext | undefined;
+	let hostCompacting = false;
 	const isOwnedEditorFactory = (factory: EditorFactory | undefined) =>
 		(factory as ZentuiEditorFactory | undefined)?.[ZENTUI_EDITOR_OWNER] === editorOwnerToken;
 	const effectiveEditorEnabled = () =>
@@ -425,7 +426,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				visibleEditor()?.canEmbedWorkingLineBorder(),
 			);
 		},
-		() => visibleEditor()?.hasActiveNonWorkingHostStatus() === true,
+		() => hostCompacting || visibleEditor()?.hasActiveNonWorkingHostStatus() === true,
 	);
 	if (!host.skinOnly)
 		workingLine.setRequestRender(() => {
@@ -1039,12 +1040,34 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		}
 	};
 
+	const setHostCompacting = (active: boolean, ctx?: ExtensionContext) => {
+		if (host.skinOnly || hostCompacting === active) return;
+		hostCompacting = active;
+		const current = ctx ?? activeTuiContext;
+		if (!current || !sessionLifecycle.isCurrent()) return;
+		workingLine.reconcile(current);
+		requestEditorRepaint();
+	};
+
+	const rerouteWorkingHostStatus = (editor: PolishedEditor | WrappedPolishedEditor) => {
+		if (editor.focused || editor.hostStatusKind() !== "working" || !activeTuiContext) return;
+		const ui = activeTuiContext.ui as { setWorkingVisible?: (visible: boolean) => void };
+		if (typeof ui.setWorkingVisible !== "function") return;
+		try {
+			ui.setWorkingVisible(false);
+			ui.setWorkingVisible(true);
+		} catch {
+			// Rerouting an already captured working status is best-effort.
+		}
+	};
+
 	const editorHostStatusChanged = (
 		editor: PolishedEditor | WrappedPolishedEditor,
 		generation: number,
 	) => {
 		if (!isVisibleEditor(editor, generation) || !activeTuiContext || !workingLineSessionReady)
 			return;
+		rerouteWorkingHostStatus(editor);
 		if (!host.skinOnly) workingLine.reconcile(activeTuiContext);
 		requestEditorRepaint();
 	};
@@ -1637,6 +1660,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		// A new generation must not expose or route extension segments through the previous
 		// session while TUI startup is in progress.
 		workingLineSessionReady = false;
+		hostCompacting = false;
 		if (!host.skinOnly) workingLineExtensions.invalidate();
 		if (activeTuiContext) {
 			if (!host.skinOnly) workingLine.dispose(activeTuiContext);
@@ -1928,6 +1952,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		usageTotals.invalidate();
 		footerTelemetry.reset();
 		workingLineSessionReady = false;
+		hostCompacting = false;
 		if (!host.skinOnly) thinkingExperimental.shutdown();
 		liveContext.clear();
 		interactionMetrics.shutdown();
@@ -2099,7 +2124,11 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				}
 			}
 		});
-		pi.on("session_before_compact", clearTokenRate);
+		pi.on("session_before_compact", (_event, ctx) => {
+			clearTokenRate();
+			setHostCompacting(true, ctx);
+		});
+		pi.on("session_compact_failed", (_event, ctx) => setHostCompacting(false, ctx));
 		pi.on("session_before_switch", () => {
 			toolDisplay.clearPending();
 			clearTokenRate();
@@ -2109,6 +2138,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	}
 	pi.on("session_compact", (event, ctx) => {
 		clearTokenRate();
+		setHostCompacting(false, ctx);
 		liveContext.clear();
 		syncInteractiveAndProjectStateWithUsage(event, ctx);
 	});

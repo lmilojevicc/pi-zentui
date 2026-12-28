@@ -1225,7 +1225,7 @@ export class WorkingLineController {
 	) {}
 
 	startSession(ctx: WorkingLineContext): WorkingLineReconcileResult {
-		this.reset(ctx);
+		this.reset(ctx, true);
 		this.clearRuntime();
 		this.selectedMessage = undefined;
 		this.installedPhase = undefined;
@@ -1354,7 +1354,7 @@ export class WorkingLineController {
 	}
 
 	dispose(ctx: WorkingLineContext): void {
-		this.reset(ctx);
+		this.reset(ctx, true);
 		this.clearRuntime();
 		this.selectedMessage = undefined;
 		this.installedPhase = undefined;
@@ -1402,9 +1402,9 @@ export class WorkingLineController {
 	): WorkingLineReconcileResult {
 		this.cancelMetricIndicator();
 		const ui = workingLineUi(ctx);
-		if (this.installedUi && this.installedUi !== ui) this.reset(ctx);
+		if (this.installedUi && this.installedUi !== ui) this.reset(ctx, true);
 		if (!ui) {
-			this.reset(ctx);
+			this.reset(ctx, true);
 			this.invalidateUnavailableExtensionSegments();
 			return { applied: false, reason: "Working line requires a newer Pi TUI" };
 		}
@@ -1563,7 +1563,7 @@ export class WorkingLineController {
 		}
 		const ui = workingLineUi(ctx);
 		if (!ui || this.installedUi !== ui) {
-			this.reset(ctx);
+			this.reset(ctx, true);
 			this.invalidateUnavailableExtensionSegments();
 			return false;
 		}
@@ -1823,7 +1823,7 @@ export class WorkingLineController {
 		this.cancelMetricIndicator();
 		this.deactivateElapsedUpdates();
 		this.stopAnimationTicks();
-		this.releaseWorkingVisibility(true);
+		this.releaseWorkingVisibility();
 		if (this.ownsIndicator) {
 			try {
 				ui.setWorkingIndicator?.();
@@ -1849,11 +1849,11 @@ export class WorkingLineController {
 		this.invalidateUnavailableExtensionSegments();
 	}
 
-	private reset(ctx: WorkingLineContext): void {
+	private reset(ctx: WorkingLineContext, force = false): void {
 		this.cancelMetricIndicator();
 		this.deactivateElapsedUpdates();
 		this.stopAnimationTicks();
-		this.releaseWorkingVisibility(true);
+		this.releaseWorkingVisibility(force);
 		const ui = this.installedUi ?? workingLineUi(ctx);
 		if (ui && this.ownsIndicator) {
 			try {

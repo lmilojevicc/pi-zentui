@@ -122,7 +122,7 @@ describe("embedded host status capture", () => {
 		expect(typeof editor.setWorkingStatusIndicator).toBe("function");
 	});
 
-	it("routes embedded statuses only while focused or holding a status", async () => {
+	it("routes embedded statuses only while focused or holding a status", () => {
 		for (const editor of [
 			wrapped(config()),
 			new PolishedEditor(
@@ -135,17 +135,62 @@ describe("embedded host status capture", () => {
 				() => "high",
 			),
 		]) {
-			editor.focused = false;
-			expect(editor.embedWorkingStatus).toBe(false);
+			expect(editor.embedWorkingStatus).toBe(true);
 			editor.focused = true;
 			expect(editor.embedWorkingStatus).toBe(true);
+			editor.focused = false;
+			expect(editor.embedWorkingStatus).toBe(false);
+			setStatus(editor, status("compaction", "Compacting context..."));
+			expect(editor.embedWorkingStatus).toBe(true);
+			setStatus(editor, undefined);
+			expect(editor.embedWorkingStatus).toBe(false);
+		}
+	});
+
+	it("accepts an active host status transferred before first focus", () => {
+		const cases = [
+			wrapped(config()),
+			new PolishedEditor(
+				{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+				{ borderColor: (text: string) => text, selectList: {} } as never,
+				{} as never,
+				theme(),
+				() => config(),
+				() => ({ modelLabel: "model", providerLabel: "provider" }),
+				() => "high",
+			),
+		];
+		for (const editor of cases) {
+			setStatus(editor, status("compaction", "Compacting context..."));
+			expect(editor.embedWorkingStatus).toBe(true);
+			expect(editor.hostStatusKind()).toBe("compaction");
+			editor.focused = true;
+			expect(editor.embedWorkingStatus).toBe(true);
+		}
+	});
+
+	it("does not keep embedding after an unfocused editor clears its status", async () => {
+		const cases = [
+			wrapped(config()),
+			new PolishedEditor(
+				{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+				{ borderColor: (text: string) => text, selectList: {} } as never,
+				{} as never,
+				theme(),
+				() => config(),
+				() => ({ modelLabel: "model", providerLabel: "provider" }),
+				() => "high",
+			),
+		];
+		for (const editor of cases) {
+			editor.focused = true;
 			setStatus(editor, status("compaction", "Compacting context..."));
 			editor.focused = false;
 			expect(editor.embedWorkingStatus).toBe(true);
 			setStatus(editor, undefined);
-			expect(editor.embedWorkingStatus).toBe(true);
-			await Promise.resolve();
 			expect(editor.embedWorkingStatus).toBe(false);
+			expect(editor.hostStatusKind()).toBeUndefined();
+			await Promise.resolve();
 		}
 	});
 
@@ -192,6 +237,31 @@ describe("embedded host status capture", () => {
 			await Promise.resolve();
 			expect(changes).toHaveBeenCalledTimes(2);
 		}
+	});
+
+	it("notifies on focus loss for a captured working indicator", async () => {
+		const changes = vi.fn();
+		const editor = new PolishedEditor(
+			{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+			{ borderColor: (text: string) => text, selectList: {} } as never,
+			{} as never,
+			theme(),
+			() => config({ placement: "above" }),
+			() => ({ modelLabel: "model", providerLabel: "provider" }),
+			() => "high",
+			() => ({ cwd: "" }),
+			() => {},
+			() => {},
+			() => {},
+			changes,
+		);
+		editor.focused = true;
+		setStatus(editor, status("working", "Working host"));
+		expect(changes).not.toHaveBeenCalled();
+		editor.focused = false;
+		expect(changes).not.toHaveBeenCalled();
+		await Promise.resolve();
+		expect(changes).toHaveBeenCalledTimes(1);
 	});
 
 	it("captures indicators without forwarding to the base CustomEditor", () => {
