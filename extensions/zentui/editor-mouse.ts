@@ -73,7 +73,8 @@ export class EditorMouseForwarder {
 	): EditorMouseResult | undefined {
 		const row = this.rows ? (this.rows.get(event.y) ?? this.captured) : undefined;
 		if (this.rows && !row) return undefined;
-		if (!this.rows && event.y < this.leadingRows) return undefined;
+		if (!this.rows && !this.captured && this.leadingRows > 0 && event.y < this.leadingRows)
+			return undefined;
 		const translated =
 			this.width === undefined
 				? event

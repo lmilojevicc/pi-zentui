@@ -2,6 +2,7 @@ import { CustomEditor, type Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
 import { mergeConfig, type PolishedTuiConfig } from "../extensions/zentui/config";
+import { EditorMouseForwarder } from "../extensions/zentui/editor-mouse";
 import { PolishedEditor, WrappedPolishedEditor } from "../extensions/zentui/ui";
 
 function theme(): Theme {
@@ -103,6 +104,7 @@ function setStatus(editor: PolishedEditor | WrappedPolishedEditor, indicator: un
 describe("embedded host status capture", () => {
 	it("opts into Pi's contract on both editor adapters", () => {
 		const wrappedEditor = wrapped(config());
+		wrappedEditor.focused = true;
 		expect(wrappedEditor.embedWorkingStatus).toBe(true);
 		expect(typeof wrappedEditor.setWorkingStatusIndicator).toBe("function");
 
@@ -115,8 +117,81 @@ describe("embedded host status capture", () => {
 			() => ({ modelLabel: "model", providerLabel: "provider" }),
 			() => "high",
 		);
+		editor.focused = true;
 		expect(editor.embedWorkingStatus).toBe(true);
 		expect(typeof editor.setWorkingStatusIndicator).toBe("function");
+	});
+
+	it("routes embedded statuses only while focused or holding a status", async () => {
+		for (const editor of [
+			wrapped(config()),
+			new PolishedEditor(
+				{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+				{ borderColor: (text: string) => text, selectList: {} } as never,
+				{} as never,
+				theme(),
+				() => config(),
+				() => ({ modelLabel: "model", providerLabel: "provider" }),
+				() => "high",
+			),
+		]) {
+			editor.focused = false;
+			expect(editor.embedWorkingStatus).toBe(false);
+			editor.focused = true;
+			expect(editor.embedWorkingStatus).toBe(true);
+			setStatus(editor, status("compaction", "Compacting context..."));
+			editor.focused = false;
+			expect(editor.embedWorkingStatus).toBe(true);
+			setStatus(editor, undefined);
+			expect(editor.embedWorkingStatus).toBe(true);
+			await Promise.resolve();
+			expect(editor.embedWorkingStatus).toBe(false);
+		}
+	});
+
+	it("defers host status change notifications outside Pi's synchronous swap", async () => {
+		const cases = [
+			(changes: () => void) =>
+				new PolishedEditor(
+					{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+					{ borderColor: (text: string) => text, selectList: {} } as never,
+					{} as never,
+					theme(),
+					() => config(),
+					() => ({ modelLabel: "model", providerLabel: "provider" }),
+					() => "high",
+					() => ({ cwd: "" }),
+					() => {},
+					() => {},
+					() => {},
+					changes,
+				),
+			(changes: () => void) =>
+				new WrappedPolishedEditor(
+					baseEditor(),
+					theme(),
+					() => config(),
+					() => ({ modelLabel: "model", providerLabel: "provider" }),
+					() => "high",
+					() => ({ cwd: "" }),
+					() => {},
+					() => {},
+					() => {},
+					changes,
+				),
+		];
+		for (const makeEditor of cases) {
+			const changes = vi.fn();
+			const editor = makeEditor(changes);
+			setStatus(editor, status("compaction", "Compacting context..."));
+			expect(changes).not.toHaveBeenCalled();
+			await Promise.resolve();
+			expect(changes).toHaveBeenCalledTimes(1);
+			setStatus(editor, undefined);
+			expect(changes).toHaveBeenCalledTimes(1);
+			await Promise.resolve();
+			expect(changes).toHaveBeenCalledTimes(2);
+		}
 	});
 
 	it("captures indicators without forwarding to the base CustomEditor", () => {
@@ -213,6 +288,32 @@ describe("embedded host status rendering", () => {
 		expect(lines.every((line) => visibleWidth(line) <= 80)).toBe(true);
 	});
 
+	it("keeps status visible when standalone Minimalist decoration is refused", () => {
+		const editor = new PolishedEditor(
+			{ requestRender() {}, terminal: { rows: 24, cols: 80 } } as never,
+			{ borderColor: (text: string) => text, selectList: {} } as never,
+			{} as never,
+			theme(),
+			() => config({ style: "minimalist" }),
+			() => ({ modelLabel: "model", providerLabel: "provider" }),
+			() => "high",
+		);
+		editor.setText("draft");
+		const list = { render: vi.fn(() => ["suggestion"]) };
+		Object.defineProperty(list, "render", {
+			value: list.render,
+			writable: false,
+			configurable: false,
+		});
+		Object.defineProperty(editor, "autocompleteList", { value: list, configurable: true });
+		vi.spyOn(editor, "isShowingAutocomplete").mockReturnValue(true);
+		setStatus(editor, status("compaction", "Compacting context..."));
+
+		const lines = editor.render(80);
+		expect(lines.join("\n")).toContain("Compacting context...");
+		expect(lines.join("\n")).toContain("draft");
+	});
+
 	it("falls back above the rail for Accent Rail", () => {
 		const editor = wrapped(config({ style: "accent-rail" }));
 		setStatus(editor, status("compaction", "Compacting context..."));
@@ -247,5 +348,50 @@ describe("embedded host status rendering", () => {
 		// Width 16 leaves a label budget smaller than the long compaction label.
 		expect(lines[0]).toContain("⠋");
 		expect(lines[0]).not.toContain("Compacting context...");
+	});
+});
+
+describe("fallback mouse forwarding with leading status rows", () => {
+	const event = (y: number, type: "press" | "release" = "press") =>
+		({
+			x: 1,
+			y,
+			width: 20,
+			height: 1,
+			type,
+			button: "left",
+			screenX: 1,
+			screenY: y,
+			shift: false,
+			alt: false,
+			ctrl: false,
+		}) as never;
+
+	it("suppresses status-row clicks but forwards and clears a captured release", () => {
+		const forwarder = new EditorMouseForwarder();
+		const handler = vi.fn(() => ({ handled: true, capture: true }));
+		forwarder.baseRendered(20, ["base"]);
+		const rendered = forwarder.rendered(["", " status", "base"], 2);
+		expect(rendered).toHaveLength(3);
+		expect(forwarder.forward({}, handler, event(1, "release"))).toBeUndefined();
+		expect(handler).not.toHaveBeenCalled();
+
+		expect(forwarder.forward({}, handler, event(2))).toEqual({ handled: true, capture: true });
+		expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ y: 0 }));
+		expect(forwarder.forward({}, handler, event(1, "release"))).toEqual({
+			handled: true,
+			capture: true,
+		});
+		expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ y: -1 }));
+		expect(forwarder.forward({}, handler, event(1, "release"))).toBeUndefined();
+	});
+
+	it("keeps forwarding negative drag coordinates without leading rows", () => {
+		const forwarder = new EditorMouseForwarder();
+		const handler = vi.fn(() => ({ handled: true }));
+		forwarder.baseRendered(20, ["base"]);
+		forwarder.rendered(["base"]);
+		forwarder.forward({}, handler, event(-1, "release"));
+		expect(handler).toHaveBeenCalledWith(expect.objectContaining({ y: -1 }));
 	});
 });

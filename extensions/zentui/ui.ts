@@ -989,6 +989,7 @@ export class PolishedEditor extends CustomEditor {
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
+	private hostStatusPending = false;
 	private pendingLeadingRows = 0;
 
 	constructor(
@@ -1027,6 +1028,11 @@ export class PolishedEditor extends CustomEditor {
 				if (!value) this.reportWorkingLineBorder(false);
 			},
 		});
+		Object.defineProperty(this, "embedWorkingStatus", {
+			configurable: true,
+			enumerable: true,
+			get: () => this.focused || this.hostStatusIndicator !== undefined || this.hostStatusPending,
+		});
 		// Resolve subclass prototype overrides before installing the instance adapter.
 		// Their super call reaches the native prototype directly, so translate once.
 		const handleMouse = (this as unknown as { handleMouse?: EditorMouseHandler }).handleMouse;
@@ -1053,7 +1059,11 @@ export class PolishedEditor extends CustomEditor {
 		if (previous === next) return;
 		this.hostStatusIndicator = next;
 		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
-			this.onHostStatusChange();
+			this.hostStatusPending = true;
+			queueMicrotask(() => {
+				this.hostStatusPending = false;
+				this.onHostStatusChange();
+			});
 		}
 	}
 
@@ -1191,7 +1201,10 @@ export class PolishedEditor extends CustomEditor {
 				});
 				this.reportMetadataDecoration(result.decorated);
 				this.reportMinimalistDecoration(result.decorated);
-				if (!result.decorated) this.reportWorkingLineBorder(false);
+				if (!result.decorated) {
+					this.reportWorkingLineBorder(false);
+					return this.renderFallback(captured.value, width);
+				}
 				return result.lines;
 			} catch {
 				this.reportMinimalistDecoration(false);
@@ -1250,13 +1263,17 @@ export class WrappedPolishedEditor implements EditorComponent {
 	declare readonly setAutocompleteProvider?: (provider: AutocompleteProvider) => void;
 	declare readonly setPaddingX?: (padding: number) => void;
 	declare readonly setAutocompleteMaxVisible?: (maxVisible: number) => void;
-	readonly embedWorkingStatus = true;
+
+	get embedWorkingStatus(): boolean {
+		return this.focused || this.hostStatusIndicator !== undefined || this.hostStatusPending;
+	}
 
 	private readonly mouse = new EditorMouseForwarder();
 	private workingLineBorderCapable = false;
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
+	private hostStatusPending = false;
 	private pendingLeadingRows = 0;
 
 	constructor(
@@ -1390,7 +1407,11 @@ export class WrappedPolishedEditor implements EditorComponent {
 		if (previous === next) return;
 		this.hostStatusIndicator = next;
 		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
-			this.onHostStatusChange();
+			this.hostStatusPending = true;
+			queueMicrotask(() => {
+				this.hostStatusPending = false;
+				this.onHostStatusChange();
+			});
 		}
 	}
 
