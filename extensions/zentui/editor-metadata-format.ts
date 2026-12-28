@@ -6,6 +6,7 @@ import { componentColor, editorShellColor } from "./component-colors.ts";
 import { OPENCODE_FORMAT_VARIABLES, type ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
 import { normalizeTemplateVariables } from "./custom-variable-format.ts";
+import { editorThinkingStyle } from "./editor-thinking.ts";
 import {
 	parseFooterFormat,
 	type ReadonlyFormatToken,
@@ -32,6 +33,7 @@ export type EditorMetadataValues = {
 	cacheHitRate?: number;
 	customVariables?: ReadonlyMap<string, string>;
 	hostTemplateValues?: HostTemplateValues;
+	renderThinking?: (text: string) => string;
 };
 
 type RenderedTokens = {
@@ -148,44 +150,6 @@ export function sanitizeEditorMetadataText(value: string): string {
 	return sanitized;
 }
 
-function editorThinkingStyle(config: ZentuiConfig, level: string): string | undefined {
-	switch (level.toLowerCase()) {
-		case "minimal":
-			return (
-				componentColor(config, "editor", "thinkingMinimal") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "low":
-			return (
-				componentColor(config, "editor", "thinkingLow") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "medium":
-			return (
-				componentColor(config, "editor", "thinkingMedium") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "high":
-			return (
-				componentColor(config, "editor", "thinkingHigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "xhigh":
-			return (
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "max":
-			return (
-				componentColor(config, "editor", "thinkingMax") ??
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		default:
-			return componentColor(config, "editor", "thinking");
-	}
-}
-
 function renderVariable(
 	name: string,
 	values: EditorMetadataValues,
@@ -298,15 +262,18 @@ function renderVariable(
 		};
 	}
 	if (name === "thinking") {
+		const adaptive = values.renderThinking?.(plain);
 		return {
 			plain,
-			styled: renderStyleForSourceOrFallback(
-				uiTheme,
-				colorSource,
-				editorThinkingStyle(config, plain),
-				"muted",
-				plain,
-			),
+			styled:
+				adaptive ??
+				renderStyleForSourceOrFallback(
+					uiTheme,
+					colorSource,
+					editorThinkingStyle(config, plain),
+					"muted",
+					plain,
+				),
 		};
 	}
 	if (name === "session_name" || name === "context" || name === "tokens" || name === "cache_hit") {

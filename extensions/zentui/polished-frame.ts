@@ -8,6 +8,7 @@ import {
 	renderEditorMetadataFormatSplit,
 	sanitizeEditorMetadataText,
 } from "./editor-metadata-format.ts";
+import { ADAPTIVE_TERMINAL_THINKING_FALLBACKS, editorThinkingStyle } from "./editor-thinking.ts";
 import { collectFooterFormatReferences, parseFooterFormat } from "./footer-format.ts";
 import type { HostTemplateValues } from "./host-template-values.ts";
 import { minimalistTemplateReferences } from "./minimalist-template.ts";
@@ -15,6 +16,7 @@ import { resolveEditorFrameRailGlyph } from "./rail-glyph.ts";
 import {
 	EDITOR_ACCENT_FALLBACK,
 	EDITOR_BORDER_FALLBACK,
+	renderStyleForSource,
 	renderStyleForSourceOrFallback,
 } from "./style.ts";
 import { truncateToWidth, visibleWidth } from "./text-width.ts";
@@ -239,6 +241,46 @@ export function renderPolishedEditorFrame({
 	);
 	const innerWidth = Math.max(0, width - railWidth);
 	const lowRailContinuation = " ".repeat(promptWidth);
+	const adaptiveBorder = config.components.editor.borderColorMode === "adaptive";
+	const thinking = sanitizeEditorMetadataText(thinkingLevel ?? "");
+	const activeThinking = thinking && thinking.toLowerCase() !== "off" ? thinking : "";
+	const terminalAdaptiveThinkingStyle = activeThinking
+		? (editorThinkingStyle(config, activeThinking) ??
+			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()])
+		: undefined;
+	const renderStaticBorder = (text: string) =>
+		renderStyleForSourceOrFallback(
+			uiTheme,
+			colorSource,
+			componentColor(config, "editor", "border"),
+			EDITOR_BORDER_FALLBACK,
+			text,
+		);
+	const renderBorder = (text: string) => {
+		if (!adaptiveBorder) return renderStaticBorder(text);
+		if (colorSource === "terminal") {
+			if (shellMode) {
+				const shell = editorShellColor(config);
+				return renderStyleForSourceOrFallback(
+					uiTheme,
+					colorSource,
+					shell.color,
+					shell.fallback,
+					text,
+				);
+			}
+			return terminalAdaptiveThinkingStyle !== undefined
+				? renderStyleForSource(uiTheme, colorSource, terminalAdaptiveThinkingStyle, text)
+				: renderStaticBorder(text);
+		}
+		if (typeof borderColor !== "function") return renderStaticBorder(text);
+		try {
+			const rendered = borderColor(text);
+			return typeof rendered === "string" ? rendered : renderStaticBorder(text);
+		} catch {
+			return renderStaticBorder(text);
+		}
+	};
 	const renderMetadata = (codexQuota?: CodexQuota, includeCustom = true) =>
 		renderEditorMetadataFormatSplit(
 			selectedPolishedConfig(config)?.metadataFormat ??
@@ -259,6 +301,7 @@ export function renderPolishedEditorFrame({
 				cacheHitRate: modelMeta.cacheHitRate,
 				customVariables: includeCustom ? modelMeta.customVariables : undefined,
 				hostTemplateValues: modelMeta.hostTemplateValues,
+				renderThinking: adaptiveBorder ? renderBorder : undefined,
 			},
 			uiTheme,
 			config,
@@ -282,28 +325,6 @@ export function renderPolishedEditorFrame({
 	const lowRailMeta = composeEditorMetadataLine(metadataZones, rightStatus, Math.max(0, width - 1));
 	const railedMeta = composeEditorMetadataLine(metadataZones, rightStatus, innerWidth);
 
-	const renderStaticBorder = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			colorSource,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	const renderBorder = (text: string) => {
-		if (
-			config.components.editor.borderColorMode !== "adaptive" ||
-			typeof borderColor !== "function"
-		) {
-			return renderStaticBorder(text);
-		}
-		try {
-			const rendered = borderColor(text);
-			return typeof rendered === "string" ? rendered : renderStaticBorder(text);
-		} catch {
-			return renderStaticBorder(text);
-		}
-	};
 	let top = renderBorder(
 		renderEditorBorder(
 			width,
