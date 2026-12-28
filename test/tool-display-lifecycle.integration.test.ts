@@ -251,7 +251,7 @@ describe("tool-display lifecycle integration", () => {
 				expect(paintedText(required(renderer))).toMatch(
 					config.style === "blocks"
 						? /^┃ Read short.txt · 3 lines$/
-						: /^╶─ ✓ read short.txt ─+ 3 lines ─╴$/,
+						: /^╶─ (?:✓|\u{f0e1e}) read short.txt ─+ 3 lines ─╴$/u,
 				);
 			expect(h.chain).toHaveLength(2);
 			await h.emit("session_start");
@@ -659,7 +659,7 @@ describe("same-row pending ownership proof", () => {
 			expect(painted).toContain("┃ Read sample.ts");
 			required(h.deps.setToolDisplayComponent)({ style: "cards" }, h.ctx);
 			const repainted = stripVTControlCharacters(component.render(100).join("\n"));
-			expect(repainted).toMatch(/╶─ . read sample.ts/);
+			expect(repainted).toMatch(/╶─ . read sample.ts/u);
 		} finally {
 			await h.emit("session_shutdown", { reason: "quit" });
 		}
