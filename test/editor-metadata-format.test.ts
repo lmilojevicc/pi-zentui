@@ -600,17 +600,23 @@ describe("adaptive editor thinking colors", () => {
 		}
 	});
 
-	it.each([
-		["high", "\x1b[33m"],
-		["max", "\x1b[91m"],
-	] as const)("uses terminal adaptive colors for %s borders and thinking labels", (level, ansi) => {
-		const config = adaptiveConfig();
-		config.components.editor.colorSource = "terminal";
-		const output = renderFrame(config, level, (text) => `[theme]${text}`);
-		expect(output).toContain(`${ansi}─`);
-		expect(output).toContain(`${ansi}${level}\x1b[0m`);
-		expect(output).not.toContain("[theme]");
-	});
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"uses terminal adaptive colors for %s borders and thinking labels",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			for (const [level, ansi] of [
+				["high", "\x1b[33m"],
+				["max", "\x1b[91m"],
+				["persistent", "\x1b[1;33m"],
+			] as const) {
+				const output = renderFrame(config, level, (text) => `[theme]${text}`);
+				expect(output).toContain(`${ansi}─`);
+				expect(output).toContain(`${ansi}${level}\x1b[0m`);
+				expect(output).not.toContain("[theme]");
+			}
+		},
+	);
 
 	it("uses configured terminal adaptive thinking colors for borders and labels", () => {
 		const config = adaptiveConfig();
@@ -621,25 +627,31 @@ describe("adaptive editor thinking colors", () => {
 		expect(output).toContain("\x1b[95mmax\x1b[0m");
 	});
 
-	it("keeps an explicit empty terminal adaptive thinking style unstyled", () => {
-		const config = adaptiveConfig();
-		config.components.editor.colorSource = "terminal";
-		config.colors = { ...config.colors, editorThinkingMax: "" };
-		const output = renderFrame(config, "max");
-		expect(output).toContain("max");
-		expect(output).not.toMatch(/\x1b\[[0-9;]*mmax/);
-		expect(output.split("\n")[0]).toBe("─".repeat(80));
-	});
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"keeps an explicit empty terminal adaptive thinking style unstyled in %s",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			config.colors = { ...config.colors, editorThinkingMax: "" };
+			const output = renderFrame(config, "max");
+			expect(output).toContain("max");
+			expect(output).not.toMatch(/\x1b\[[0-9;]*mmax/);
+			expect(output.split("\n")[0]).toBe("─".repeat(80));
+		},
+	);
 
-	it("uses the shell color in shell mode for terminal adaptive borders and labels", () => {
-		const config = adaptiveConfig();
-		config.components.editor.colorSource = "terminal";
-		config.components.editor.colors = { shellRail: "bright-green" };
-		const output = renderFrame(config, "high", undefined, true);
-		expect(output).toContain("\x1b[92m─");
-		expect(output).toContain("\x1b[92mhigh\x1b[0m");
-		expect(output).not.toContain("\x1b[33mhigh");
-	});
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"uses the shell color in shell mode for terminal adaptive %s borders and labels",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			config.components.editor.colors = { shellRail: "bright-green" };
+			const output = renderFrame(config, "high", undefined, true);
+			expect(output).toContain("\x1b[92m─");
+			expect(output).toContain("\x1b[92mhigh\x1b[0m");
+			expect(output).not.toContain("\x1b[33mhigh");
+		},
+	);
 
 	it.each(["", "off"])(
 		"keeps terminal adaptive borders static and omits inactive thinking level %s",

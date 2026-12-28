@@ -8,7 +8,11 @@ import {
 	renderEditorMetadataFormatSplit,
 	sanitizeEditorMetadataText,
 } from "./editor-metadata-format.ts";
-import { ADAPTIVE_TERMINAL_THINKING_FALLBACKS, editorThinkingStyle } from "./editor-thinking.ts";
+import {
+	ADAPTIVE_TERMINAL_THINKING_FALLBACK,
+	ADAPTIVE_TERMINAL_THINKING_FALLBACKS,
+	editorThinkingStyle,
+} from "./editor-thinking.ts";
 import { collectFooterFormatReferences, parseFooterFormat } from "./footer-format.ts";
 import type { HostTemplateValues } from "./host-template-values.ts";
 import { minimalistTemplateReferences } from "./minimalist-template.ts";
@@ -246,7 +250,8 @@ export function renderPolishedEditorFrame({
 	const activeThinking = thinking && thinking.toLowerCase() !== "off" ? thinking : "";
 	const terminalAdaptiveThinkingStyle = activeThinking
 		? (editorThinkingStyle(config, activeThinking) ??
-			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()])
+			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
+			ADAPTIVE_TERMINAL_THINKING_FALLBACK)
 		: undefined;
 	const renderStaticBorder = (text: string) =>
 		renderStyleForSourceOrFallback(

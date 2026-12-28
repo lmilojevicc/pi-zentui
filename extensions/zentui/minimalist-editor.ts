@@ -3,11 +3,15 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import { renderCodexQuota } from "./codex-quota-display.ts";
-import { componentColor } from "./component-colors.ts";
+import { componentColor, editorShellColor } from "./component-colors.ts";
 import type { ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
-import { ADAPTIVE_TERMINAL_THINKING_FALLBACKS, editorThinkingStyle } from "./editor-thinking.ts";
+import {
+	ADAPTIVE_TERMINAL_THINKING_FALLBACK,
+	ADAPTIVE_TERMINAL_THINKING_FALLBACKS,
+	editorThinkingStyle,
+} from "./editor-thinking.ts";
 import {
 	bashModeLabel,
 	buildContextGauge,
@@ -41,7 +45,10 @@ const MINIMALIST_MODEL_FALLBACK = {
 	theme: "syntaxKeyword",
 	terminal: "bold purple",
 };
-const MINIMALIST_THINKING_FALLBACK = { theme: "warning", terminal: "bold yellow" };
+const MINIMALIST_THINKING_FALLBACK = {
+	theme: "warning",
+	terminal: ADAPTIVE_TERMINAL_THINKING_FALLBACK,
+};
 const MINIMALIST_BRANCH_FALLBACK = { theme: "bold syntaxKeyword", terminal: "bold blue" };
 
 export type MinimalistEditorMetadata = {
@@ -598,6 +605,7 @@ export function renderMinimalistFrame({
 	const contentWidth = Math.max(0, width - 4);
 	const source = config.components.editor.colorSource;
 	const adaptive = config.components.editor.borderColorMode === "adaptive";
+	const shellMode = Boolean(bashModeLabel(inputText));
 	const thinking = sanitizeEditorMetadataText(metadata.thinkingLevel ?? "");
 	const activeThinking = thinking && thinking.toLowerCase() !== "off" ? thinking : "";
 	const renderStaticBorder = (text: string) =>
@@ -611,11 +619,15 @@ export function renderMinimalistFrame({
 	const terminalAdaptiveThinkingStyle = activeThinking
 		? (editorThinkingStyle(config, activeThinking) ??
 			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
-			MINIMALIST_THINKING_FALLBACK.terminal)
+			ADAPTIVE_TERMINAL_THINKING_FALLBACK)
 		: undefined;
 	const renderBorder = (text: string) => {
 		if (!adaptive) return renderStaticBorder(text);
 		if (source === "terminal") {
+			if (shellMode) {
+				const shell = editorShellColor(config);
+				return renderStyleForSourceOrFallback(uiTheme, source, shell.color, shell.fallback, text);
+			}
 			return terminalAdaptiveThinkingStyle !== undefined
 				? renderStyleForSource(uiTheme, source, terminalAdaptiveThinkingStyle, text)
 				: renderStaticBorder(text);

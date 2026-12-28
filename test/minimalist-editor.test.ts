@@ -746,6 +746,7 @@ describe("minimalist editor frame", () => {
 		["high", "\x1b[33m"],
 		["xhigh", "\x1b[31m"],
 		["max", "\x1b[91m"],
+		["persistent", "\x1b[1;33m"],
 	] as const)("uses the terminal adaptive color for %s borders and labels", (level, ansi) => {
 		const output = renderMinimalistFrame({
 			width: 80,
@@ -787,6 +788,44 @@ describe("minimalist editor frame", () => {
 			expect(output).toContain(`${ansi}${level}\x1b[0m`);
 		},
 	);
+
+	it("keeps an explicit empty terminal adaptive thinking style unstyled", () => {
+		const current = config({
+			colors: { ...defaultConfig.colors, editorThinkingMax: "bright-purple" },
+			editorBorderColorMode: "adaptive",
+			colorSources: { ...defaultConfig.colorSources, editor: "terminal" },
+		});
+		current.components.editor.colors = { thinkingMax: "" };
+		const output = renderMinimalistFrame({
+			width: 80,
+			editorLines: ["draft"],
+			inputText: "draft",
+			metadata: { cwd: "", thinkingLevel: "max" },
+			uiTheme: theme(),
+			config: current,
+		}).join("\n");
+		expect(output).toContain("max");
+		expect(output).not.toMatch(/\x1b\[[0-9;]*mmax/);
+		expect(output.split("\n")[0]).not.toContain("\x1b[");
+	});
+
+	it("uses the shell color in shell mode for terminal adaptive borders and labels", () => {
+		const output = renderMinimalistFrame({
+			width: 80,
+			editorLines: ["draft"],
+			inputText: "!pwd",
+			metadata: { cwd: "", thinkingLevel: "high" },
+			uiTheme: theme(),
+			config: config({
+				colors: { ...defaultConfig.colors, editorShellRail: "bright-green" },
+				editorBorderColorMode: "adaptive",
+				colorSources: { ...defaultConfig.colorSources, editor: "terminal" },
+			}),
+		}).join("\n");
+		expect(output).toContain("\x1b[92m╭\x1b[0m");
+		expect(output).toContain("\x1b[92mhigh\x1b[0m");
+		expect(output).not.toContain("\x1b[33mhigh");
+	});
 
 	it.each([undefined, "", "off"])(
 		"keeps terminal adaptive borders static and omits an inactive thinking level %s",

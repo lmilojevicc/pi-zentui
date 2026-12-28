@@ -11,6 +11,9 @@ export const ADAPTIVE_TERMINAL_THINKING_FALLBACKS: Record<string, string> = {
 	max: "bright-red",
 };
 
+/** Fallback terminal style for active thinking levels without a level entry (such as OMP persistent). */
+export const ADAPTIVE_TERMINAL_THINKING_FALLBACK = "bold yellow";
+
 /** Resolve the configured Editor thinking style for a level, with Max compatibility fallbacks. */
 export function editorThinkingStyle(config: ZentuiConfig, level: string): string | undefined {
 	switch (level.toLowerCase()) {
