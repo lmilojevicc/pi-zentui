@@ -21,6 +21,14 @@ import {
 	rememberEditorMouseLayout,
 } from "./editor-mouse.ts";
 import { bashModeLabel } from "./format.ts";
+import {
+	type HostStatusIndicator,
+	isNonWorkingHostStatus,
+	parseHostStatusIndicator,
+	renderHostStatusBorderLabel,
+	renderHostStatusRows,
+	resolveHostStatusPlacement,
+} from "./host-status.ts";
 import { type MinimalistEditorMetadata, renderMinimalistFrame } from "./minimalist-editor.ts";
 import {
 	clampRenderedLines,
@@ -96,6 +104,9 @@ type WrappedEditor = EditorComponent &
 		setAutocompleteProvider?: (provider: AutocompleteProvider) => void;
 		setPaddingX?: (padding: number) => void;
 		setAutocompleteMaxVisible?: (maxVisible: number) => void;
+		setWorkingStatusIndicator?: (
+			indicator: Parameters<CustomEditor["setWorkingStatusIndicator"]>[0],
+		) => void;
 	};
 
 type PolishedFrameOptions = {
@@ -114,6 +125,7 @@ type PolishedFrameOptions = {
 	trustedBaseFrame?: boolean;
 	getWorkingLineFrame: () => string | undefined;
 	reportWorkingLineBorder: (active: boolean) => void;
+	getHostStatusIndicator?: () => HostStatusIndicator | undefined;
 	borderColor?: (text: string) => string;
 };
 
@@ -134,6 +146,7 @@ type AccentRailFrameAdapterOptions = {
 	rightStatus?: string;
 	ownedFrame?: PolishedFrameSplit;
 	trustedBaseFrame?: boolean;
+	getHostStatusIndicator?: () => HostStatusIndicator | undefined;
 };
 
 type MinimalistFrameAdapterOptions = {
@@ -149,6 +162,7 @@ type MinimalistFrameAdapterOptions = {
 	reportWorkingLineBorder: (active: boolean) => void;
 	ownedFrame?: PolishedFrameSplit;
 	trustedBaseFrame?: boolean;
+	getHostStatusIndicator?: () => HostStatusIndicator | undefined;
 	borderColor?: (text: string) => string;
 };
 
@@ -559,6 +573,34 @@ function rememberNormalizedMouseLayout(
 	);
 }
 
+type PreparedHostStatus = {
+	borderFrame?: string;
+	rows?: string[];
+};
+
+function prepareHostStatus(
+	indicator: HostStatusIndicator | undefined,
+	config: ZentuiConfig,
+	workingLineFrame: string | undefined,
+	width: number,
+	borderBudget: number,
+): PreparedHostStatus {
+	if (!indicator) return {};
+	const placement = resolveHostStatusPlacement(
+		indicator,
+		config,
+		workingLineFrame,
+		width >= MIN_WORKING_LINE_BORDER_WIDTH,
+	);
+	if (placement === "ignore") return {};
+	if (placement === "border") {
+		const borderFrame = renderHostStatusBorderLabel(indicator, borderBudget);
+		if (borderFrame && visibleWidth(borderFrame) > 0) return { borderFrame };
+	}
+	const rows = renderHostStatusRows(indicator, width);
+	return rows.length > 0 ? { rows } : {};
+}
+
 function unwrapPolishedFrameOnly(
 	lines: string[],
 	config: ZentuiConfig,
@@ -698,6 +740,7 @@ function renderAccentRailFrameFromBase({
 	rightStatus,
 	ownedFrame,
 	trustedBaseFrame = false,
+	getHostStatusIndicator,
 }: AccentRailFrameAdapterOptions): PolishedFrameResult {
 	if (width < ACCENT_RAIL_CHROME_WIDTH + 1) {
 		return { lines: clampRenderedLines(baseRendered, width), decorated: false };
@@ -727,11 +770,18 @@ function renderAccentRailFrameFromBase({
 		uiTheme,
 		config,
 	});
+	const hostStatusIndicator = getHostStatusIndicator?.();
 	const lines = renderedLines.length === 1 ? ["", ...renderedLines, ""] : renderedLines;
 	if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
+	const hostStatusRows = hostStatusIndicator
+		? renderHostStatusRows(hostStatusIndicator, width)
+		: [];
+	if (hostStatusRows.length > 0) lines.unshift(...hostStatusRows);
+	const leadingRows = hostStatusRows.length;
 	const bodyStart =
 		(renderedLines.length === 1 ? 1 : 0) +
-		(config.components.editor.viewportIndicators && viewport.above ? 1 : 0);
+		(config.components.editor.viewportIndicators && viewport.above ? 1 : 0) +
+		leadingRows;
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
 		body: editorMouseCells(editorLines.length, ACCENT_RAIL_CHROME_WIDTH, bodyStart),
 		completion: editorMouseCells(
@@ -769,6 +819,7 @@ function renderMinimalistFrameFromBase({
 	reportWorkingLineBorder,
 	ownedFrame,
 	trustedBaseFrame = false,
+	getHostStatusIndicator,
 	borderColor,
 }: MinimalistFrameAdapterOptions): PolishedFrameResult {
 	if (width <= 4) {
@@ -798,21 +849,35 @@ function renderMinimalistFrameFromBase({
 			),
 	);
 	const metadata = getMetadata();
+	const hostStatusIndicator = getHostStatusIndicator?.();
+	const host = prepareHostStatus(
+		hostStatusIndicator,
+		config,
+		metadata.workingLineFrame,
+		width,
+		Math.max(1, width - 8),
+	);
+	const frameMetadata = host.borderFrame
+		? { ...metadata, workingLineFrame: host.borderFrame }
+		: metadata;
 	const lines = renderMinimalistFrame({
 		width,
 		editorLines,
 		autocompleteLines,
 		viewport: config.components.editor.viewportIndicators ? viewport : undefined,
 		inputText,
-		metadata,
+		metadata: frameMetadata,
 		uiTheme,
 		config,
 		borderColor,
 	});
 	if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
+	const statusRows = host.rows ?? [];
+	if (statusRows.length > 0) lines.unshift(...statusRows);
+	const leadingRows = statusRows.length;
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
-		body: editorMouseCells(editorLines.length, 2, 1),
-		completion: editorMouseCells(autocompleteLines.length, 2, editorLines.length + 2),
+		body: editorMouseCells(editorLines.length, 2, 1 + leadingRows),
+		completion: editorMouseCells(autocompleteLines.length, 2, editorLines.length + 2 + leadingRows),
 	});
 	return { lines, decorated: true };
 }
@@ -833,6 +898,7 @@ function renderPolishedFrame({
 	trustedBaseFrame = false,
 	getWorkingLineFrame,
 	reportWorkingLineBorder,
+	getHostStatusIndicator,
 	borderColor,
 }: PolishedFrameOptions): PolishedFrameResult {
 	if (width <= 2) return { lines: clampRenderedLines(baseRendered, width), decorated: false };
@@ -862,6 +928,15 @@ function renderPolishedFrame({
 			),
 	);
 	const workingLineFrame = getWorkingLineFrame();
+	const hostStatusIndicator = getHostStatusIndicator?.();
+	const host = prepareHostStatus(
+		hostStatusIndicator,
+		config,
+		workingLineFrame,
+		width,
+		Math.max(1, width - 6),
+	);
+	const borderFrame = host.borderFrame ?? workingLineFrame;
 	const lines = renderPolishedEditorFrame({
 		width,
 		editorLines,
@@ -872,19 +947,22 @@ function renderPolishedFrame({
 		modelMeta,
 		thinkingLevel,
 		rightStatus,
-		workingLineFrame,
+		workingLineFrame: borderFrame,
 		shellMode,
 		borderColor,
 	});
 	if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
+	const statusRows = host.rows ?? [];
+	if (statusRows.length > 0) lines.unshift(...statusRows);
+	const leadingRows = statusRows.length;
 	const { railWidth } = getEditorChromeWidths(config, uiTheme, "\x1b[0m", shellMode);
 	const completionCount =
 		selectedPolishedConfig(config)?.completionMenu === "palette"
 			? omitTrailingNativeCompletionCountRow(autocompleteLines).length
 			: autocompleteLines.length;
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
-		body: editorMouseCells(editorLines.length, railWidth, 2),
-		completion: editorMouseCells(completionCount, 0, editorLines.length + 5),
+		body: editorMouseCells(editorLines.length, railWidth, 2 + leadingRows),
+		completion: editorMouseCells(completionCount, 0, editorLines.length + 5 + leadingRows),
 	});
 	POLISHED_FRAME_SPLITS.set(lines, {
 		rows: Object.freeze([...lines]),
@@ -910,6 +988,8 @@ export class PolishedEditor extends CustomEditor {
 	private workingLineBorderCapable = false;
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
+	private hostStatusIndicator: HostStatusIndicator | undefined;
+	private pendingLeadingRows = 0;
 
 	constructor(
 		tui: TUI,
@@ -923,8 +1003,9 @@ export class PolishedEditor extends CustomEditor {
 		onMinimalistDecorationChange: (active: boolean) => void = () => {},
 		private readonly onWorkingLineBorderCapabilityChange: () => void = () => {},
 		private readonly onMetadataDecorationChange: () => void = () => {},
+		private readonly onHostStatusChange: () => void = () => {},
 	) {
-		super(tui, theme, keybindings, { paddingX: 0 });
+		super(tui, theme, keybindings, { paddingX: 0, embedWorkingStatus: true });
 		// OMP accepts the legacy constructor but ignores its options argument.
 		this.setPaddingX(0);
 		this.borderColor = (text: string) => safeThemeFg(uiTheme, "border", text);
@@ -964,6 +1045,22 @@ export class PolishedEditor extends CustomEditor {
 		return null;
 	}
 
+	setWorkingStatusIndicator(
+		indicator: Parameters<CustomEditor["setWorkingStatusIndicator"]>[0],
+	): void {
+		const previous = this.hostStatusIndicator;
+		const next = parseHostStatusIndicator(indicator);
+		if (previous === next) return;
+		this.hostStatusIndicator = next;
+		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
+			this.onHostStatusChange();
+		}
+	}
+
+	hasActiveNonWorkingHostStatus(): boolean {
+		return isNonWorkingHostStatus(this.hostStatusIndicator);
+	}
+
 	isMetadataDecorated(): boolean {
 		return (
 			this.metadataDecorated &&
@@ -1000,12 +1097,19 @@ export class PolishedEditor extends CustomEditor {
 	private renderFallback(lines: string[], width: number): string[] {
 		this.reportMetadataDecoration(false);
 		this.reportWorkingLineBorder(false);
-		return clampRenderedLines(lines, width);
+		const clamped = clampRenderedLines(lines, width);
+		const statusRows = this.hostStatusIndicator
+			? renderHostStatusRows(this.hostStatusIndicator, width)
+			: [];
+		if (statusRows.length === 0) return clamped;
+		this.pendingLeadingRows = statusRows.length;
+		return clampRenderedLines([...statusRows, ...clamped], width);
 	}
 
 	render(width: number): string[] {
+		this.pendingLeadingRows = 0;
 		try {
-			return this.mouse.rendered(this.renderDecorated(width));
+			return this.mouse.rendered(this.renderDecorated(width), this.pendingLeadingRows);
 		} catch (error) {
 			this.reportMetadataDecoration(false);
 			this.reportWorkingLineBorder(false);
@@ -1046,6 +1150,7 @@ export class PolishedEditor extends CustomEditor {
 					uiTheme: this.uiTheme,
 					config,
 					trustedBaseFrame: true,
+					getHostStatusIndicator: () => this.hostStatusIndicator,
 				});
 				if (result.decorated) return result.lines;
 			} catch {
@@ -1081,6 +1186,7 @@ export class PolishedEditor extends CustomEditor {
 					getMetadata: this.getMinimalistMetadata,
 					reportWorkingLineBorder: this.reportWorkingLineBorder,
 					trustedBaseFrame: true,
+					getHostStatusIndicator: () => this.hostStatusIndicator,
 					borderColor: this.borderColor,
 				});
 				this.reportMetadataDecoration(result.decorated);
@@ -1123,6 +1229,7 @@ export class PolishedEditor extends CustomEditor {
 				thinkingLevel: this.getThinkingLevel(),
 				shellMode,
 				trustedBaseFrame: true,
+				getHostStatusIndicator: () => this.hostStatusIndicator,
 				borderColor: this.borderColor,
 			});
 			if (result.decorated) {
@@ -1143,11 +1250,14 @@ export class WrappedPolishedEditor implements EditorComponent {
 	declare readonly setAutocompleteProvider?: (provider: AutocompleteProvider) => void;
 	declare readonly setPaddingX?: (padding: number) => void;
 	declare readonly setAutocompleteMaxVisible?: (maxVisible: number) => void;
+	readonly embedWorkingStatus = true;
 
 	private readonly mouse = new EditorMouseForwarder();
 	private workingLineBorderCapable = false;
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
+	private hostStatusIndicator: HostStatusIndicator | undefined;
+	private pendingLeadingRows = 0;
 
 	constructor(
 		private readonly base: WrappedEditor,
@@ -1159,7 +1269,15 @@ export class WrappedPolishedEditor implements EditorComponent {
 		private readonly onMinimalistDecorationChange: (active: boolean) => void = () => {},
 		private readonly onWorkingLineBorderCapabilityChange: () => void = () => {},
 		private readonly onMetadataDecorationChange: () => void = () => {},
+		private readonly onHostStatusChange: () => void = () => {},
 	) {
+		if (typeof base.setWorkingStatusIndicator === "function") {
+			try {
+				base.setWorkingStatusIndicator(undefined);
+			} catch {
+				// Clearing a predecessor's embedded status is best-effort.
+			}
+		}
 		if (typeof base.handleMouse === "function") {
 			this.handleMouse = (event) => {
 				const handler = base.handleMouse;
@@ -1264,6 +1382,22 @@ export class WrappedPolishedEditor implements EditorComponent {
 		this.base.disableSubmit = value;
 	}
 
+	setWorkingStatusIndicator(
+		indicator: Parameters<CustomEditor["setWorkingStatusIndicator"]>[0],
+	): void {
+		const previous = this.hostStatusIndicator;
+		const next = parseHostStatusIndicator(indicator);
+		if (previous === next) return;
+		this.hostStatusIndicator = next;
+		if (isNonWorkingHostStatus(previous) || isNonWorkingHostStatus(next)) {
+			this.onHostStatusChange();
+		}
+	}
+
+	hasActiveNonWorkingHostStatus(): boolean {
+		return isNonWorkingHostStatus(this.hostStatusIndicator);
+	}
+
 	isMetadataDecorated(): boolean {
 		return (
 			this.metadataDecorated &&
@@ -1300,12 +1434,19 @@ export class WrappedPolishedEditor implements EditorComponent {
 	private renderFallback(lines: readonly string[], width: number): string[] {
 		this.reportMetadataDecoration(false);
 		this.reportWorkingLineBorder(false);
-		return clampRenderedLines(lines, width);
+		const clamped = clampRenderedLines(lines, width);
+		const statusRows = this.hostStatusIndicator
+			? renderHostStatusRows(this.hostStatusIndicator, width)
+			: [];
+		if (statusRows.length === 0) return clamped;
+		this.pendingLeadingRows = statusRows.length;
+		return clampRenderedLines([...statusRows, ...clamped], width);
 	}
 
 	render(width: number): string[] {
+		this.pendingLeadingRows = 0;
 		try {
-			return this.mouse.rendered(this.renderDecorated(width));
+			return this.mouse.rendered(this.renderDecorated(width), this.pendingLeadingRows);
 		} catch (error) {
 			this.reportMetadataDecoration(false);
 			this.reportWorkingLineBorder(false);
@@ -1353,6 +1494,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 						config,
 						rightStatus: readVimStatus(this.base, this.uiTheme, captured.value),
 						ownedFrame: provenance.ownedFrame,
+						getHostStatusIndicator: () => this.hostStatusIndicator,
 					});
 					if (result.decorated) return result.lines;
 				}
@@ -1395,6 +1537,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 						getMetadata: this.getMinimalistMetadata,
 						reportWorkingLineBorder: this.reportWorkingLineBorder,
 						ownedFrame: provenance.ownedFrame,
+						getHostStatusIndicator: () => this.hostStatusIndicator,
 						borderColor: this.borderColor,
 					});
 					if (result.decorated) {
@@ -1445,6 +1588,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 					rightStatus: readVimStatus(this.base, this.uiTheme, captured.value),
 					shellMode,
 					ownedFrame: provenance.ownedFrame,
+					getHostStatusIndicator: () => this.hostStatusIndicator,
 					borderColor: this.borderColor,
 				});
 			}

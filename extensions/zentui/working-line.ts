@@ -1221,6 +1221,7 @@ export class WorkingLineController {
 		private readonly onUnavailable: () => void = () => {},
 		private readonly metricScheduler: WorkingLineMetricScheduler = defaultMetricScheduler,
 		private readonly canEmbedBorder: (ctx: WorkingLineContext) => boolean = () => false,
+		private readonly hasActiveNonWorkingStatus: () => boolean = () => false,
 	) {}
 
 	startSession(ctx: WorkingLineContext): WorkingLineReconcileResult {
@@ -1678,7 +1679,8 @@ export class WorkingLineController {
 		return true;
 	}
 
-	private releaseWorkingVisibility(): void {
+	private releaseWorkingVisibility(force = false): void {
+		if (!force && this.hasActiveNonWorkingStatus()) return;
 		this.hiddenWorkingVisible = false;
 		if (!this.restoreWorkingVisible) return;
 		try {
@@ -1821,7 +1823,7 @@ export class WorkingLineController {
 		this.cancelMetricIndicator();
 		this.deactivateElapsedUpdates();
 		this.stopAnimationTicks();
-		this.releaseWorkingVisibility();
+		this.releaseWorkingVisibility(true);
 		if (this.ownsIndicator) {
 			try {
 				ui.setWorkingIndicator?.();
@@ -1851,7 +1853,7 @@ export class WorkingLineController {
 		this.cancelMetricIndicator();
 		this.deactivateElapsedUpdates();
 		this.stopAnimationTicks();
-		this.releaseWorkingVisibility();
+		this.releaseWorkingVisibility(true);
 		const ui = this.installedUi ?? workingLineUi(ctx);
 		if (ui && this.ownsIndicator) {
 			try {

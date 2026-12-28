@@ -425,6 +425,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				visibleEditor()?.canEmbedWorkingLineBorder(),
 			);
 		},
+		() => visibleEditor()?.hasActiveNonWorkingHostStatus() === true,
 	);
 	if (!host.skinOnly)
 		workingLine.setRequestRender(() => {
@@ -1038,6 +1039,16 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		}
 	};
 
+	const editorHostStatusChanged = (
+		editor: PolishedEditor | WrappedPolishedEditor,
+		generation: number,
+	) => {
+		if (!isVisibleEditor(editor, generation) || !activeTuiContext || !workingLineSessionReady)
+			return;
+		if (!host.skinOnly) workingLine.reconcile(activeTuiContext);
+		requestEditorRepaint();
+	};
+
 	const editorWorkingLineFrame = (
 		editor: PolishedEditor | WrappedPolishedEditor,
 		generation: number,
@@ -1126,6 +1137,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				},
 				() => editorBorderCapabilityChanged(editor, generation),
 				() => editorMetadataDecorationChanged(editor, generation),
+				() => editorHostStatusChanged(editor, generation),
 			);
 			registerConstructedEditor(ctx, factory, generation, editor, tui);
 			return editor;
@@ -1188,6 +1200,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				},
 				() => editorBorderCapabilityChanged(editor, generation),
 				() => editorMetadataDecorationChanged(editor, generation),
+				() => editorHostStatusChanged(editor, generation),
 			);
 			registerConstructedEditor(ctx, factory, generation, editor, tui);
 			return editor;
