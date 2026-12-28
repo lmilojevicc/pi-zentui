@@ -7,6 +7,7 @@ import { componentColor } from "./component-colors.ts";
 import type { ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
+import { ADAPTIVE_TERMINAL_THINKING_FALLBACKS, editorThinkingStyle } from "./editor-thinking.ts";
 import {
 	bashModeLabel,
 	buildContextGauge,
@@ -41,14 +42,6 @@ const MINIMALIST_MODEL_FALLBACK = {
 	terminal: "bold purple",
 };
 const MINIMALIST_THINKING_FALLBACK = { theme: "warning", terminal: "bold yellow" };
-const MINIMALIST_ADAPTIVE_TERMINAL_THINKING_FALLBACKS: Record<string, string> = {
-	minimal: "bright-black",
-	low: "blue",
-	medium: "cyan",
-	high: "yellow",
-	xhigh: "red",
-	max: "bright-red",
-};
 const MINIMALIST_BRANCH_FALLBACK = { theme: "bold syntaxKeyword", terminal: "bold blue" };
 
 export type MinimalistEditorMetadata = {
@@ -128,44 +121,6 @@ export function renderFramedAutocompleteRows({
 
 function joinStyled(parts: string[], separator: string): string {
 	return parts.filter(Boolean).join(separator);
-}
-
-function thinkingStyle(config: ZentuiConfig, level: string): string | undefined {
-	switch (level.toLowerCase()) {
-		case "minimal":
-			return (
-				componentColor(config, "editor", "thinkingMinimal") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "low":
-			return (
-				componentColor(config, "editor", "thinkingLow") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "medium":
-			return (
-				componentColor(config, "editor", "thinkingMedium") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "high":
-			return (
-				componentColor(config, "editor", "thinkingHigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "xhigh":
-			return (
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "max":
-			return (
-				componentColor(config, "editor", "thinkingMax") ??
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		default:
-			return componentColor(config, "editor", "thinking");
-	}
 }
 
 function renderTopLeft(
@@ -654,14 +609,14 @@ export function renderMinimalistFrame({
 			text,
 		);
 	const terminalAdaptiveThinkingStyle = activeThinking
-		? (thinkingStyle(config, activeThinking) ??
-			MINIMALIST_ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
+		? (editorThinkingStyle(config, activeThinking) ??
+			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
 			MINIMALIST_THINKING_FALLBACK.terminal)
 		: undefined;
 	const renderBorder = (text: string) => {
 		if (!adaptive) return renderStaticBorder(text);
 		if (source === "terminal") {
-			return terminalAdaptiveThinkingStyle
+			return terminalAdaptiveThinkingStyle !== undefined
 				? renderStyleForSource(uiTheme, source, terminalAdaptiveThinkingStyle, text)
 				: renderStaticBorder(text);
 		}
@@ -677,7 +632,7 @@ export function renderMinimalistFrame({
 		renderStyleForSourceOrFallback(
 			uiTheme,
 			source,
-			thinkingStyle(config, text),
+			editorThinkingStyle(config, text),
 			MINIMALIST_THINKING_FALLBACK,
 			text,
 		);
