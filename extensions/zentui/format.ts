@@ -198,7 +198,8 @@ function usageForEntry(entry: SessionEntry): SelectedUsage | undefined {
 			isAssistant: role === "assistant",
 		};
 	}
-	if (entry.type === "compaction" || entry.type === "branch_summary") {
+	// `usage` entries come from pi.appendUsage(), for example the cost of a subagent.
+	if (entry.type === "compaction" || entry.type === "branch_summary" || entry.type === "usage") {
 		return { usage: entry.usage, location: "entry", isAssistant: false };
 	}
 	return undefined;

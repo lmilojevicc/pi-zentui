@@ -20,7 +20,10 @@ function context() {
 	return {
 		cwd: "/project",
 		model: { id: "test", provider: "test" },
-		modelRegistry: { isUsingOAuth: vi.fn(() => false) },
+		modelRegistry: {
+			isUsingOAuth: vi.fn(() => false),
+			getProvider: () => ({ auth: { oauth: { isSubscription: true } } }),
+		},
 		isProjectTrusted: vi.fn(() => true),
 		sessionManager: {},
 	} as unknown as ExtensionContext;
@@ -73,6 +76,34 @@ describe("FooterTelemetryController", () => {
 		vi.mocked(f.ctx.modelRegistry.isUsingOAuth).mockReturnValue(true);
 		expect(f.controller.resolve(f.ctx, all).subscription).toBe(true);
 		expect(f.create).toHaveBeenCalledTimes(1);
+	});
+
+	it("labels Radius models by the credits that paid for the latest response", () => {
+		const { controller, ctx } = fixture();
+		const radius = {
+			...ctx,
+			model: { id: "balanced", provider: "radius", api: "pi-messages" },
+			modelRegistry: { isUsingOAuth: () => true, getProvider: () => ({ auth: { oauth: {} } }) },
+		} as unknown as ExtensionContext;
+		const billing = (at = radius) => controller.resolve(at, { ...none, subscription: true });
+		const header = (pool: string) => ({ "x-radius-credit-pool": pool });
+
+		expect(billing()).toEqual({ subscription: false });
+		expect(controller.recordResponse(radius, 200, header("plan"))).toBe(true);
+		expect(billing()).toEqual({ subscription: true });
+		expect(controller.recordResponse(radius, 200, header("plan"))).toBe(false);
+		expect(controller.recordResponse(radius, 429, header("payg"))).toBe(false);
+		expect(billing()).toEqual({ subscription: true });
+		expect(controller.recordResponse(radius, 200, header("payg"))).toBe(true);
+		expect(billing()).toEqual({ subscription: false, payAsYouGo: true });
+
+		// The label belongs to one model in one session.
+		const other = { ...radius, model: { ...radius.model, id: "other" } } as ExtensionContext;
+		expect(billing(other)).toEqual({ subscription: false });
+		const next = { ...radius, sessionManager: {} } as ExtensionContext;
+		expect(billing(next)).toEqual({ subscription: false });
+		expect(controller.recordResponse(radius, 200, {})).toBe(true);
+		expect(billing()).toEqual({ subscription: false });
 	});
 
 	it("does no work without consumers and gates each field independently", () => {

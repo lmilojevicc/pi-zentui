@@ -70,32 +70,9 @@ function attestInstalledVersions(installRoot, requestedVersion) {
 	return { resolved, versions };
 }
 
-function structuralLinkSemantics(actualLabels, expectedLabels, width) {
-	if (width < 80) return { capability: "cropped", preserved: true };
-	const osc8 = "\x1b]8;;https://example.com/";
-	const fallback = "(https://example.com/";
-	const expectedOsc8 = expectedLabels.every((row) => row.includes(osc8));
-	const actualOsc8 = actualLabels.every((row) => row.includes(osc8));
-	const expectedFallback = expectedLabels.every((row) => row.includes(fallback));
-	const actualFallback = actualLabels.every((row) => row.includes(fallback));
-	return {
-		capability: expectedOsc8 ? "osc8" : "fallback-url",
-		preserved: expectedOsc8
-			? actualOsc8 && !actualFallback
-			: expectedFallback && actualFallback && !actualOsc8,
-	};
-}
-
-function assertStructuralLinkSemanticsFixtures() {
-	const osc8 = "\x1b]8;;https://example.com/1\x07link\x1b]8;;\x07";
-	const fallback = "link (https://example.com/1)";
-	if (
-		!structuralLinkSemantics([osc8], [osc8], 80).preserved ||
-		!structuralLinkSemantics([fallback], [fallback], 80).preserved ||
-		structuralLinkSemantics([osc8], [fallback], 80).preserved
-	) {
-		throw new Error("Structural link capability simulation failed");
-	}
+/** Seconds tick between drawing and reading the screen, so both sides drop the number. */
+function withoutTime(rows) {
+	return rows.map((row) => row.replace(/ · \d+s(?= ·|$)/, " · <time>"));
 }
 
 function boundedJson(value, maxLength = 12_000) {
@@ -146,7 +123,6 @@ function assertStreamingElapsedVarianceFixtures() {
 }
 
 assertExtensionLoaderDiagnosticFixtures();
-assertStructuralLinkSemanticsFixtures();
 assertBoundedJsonFixtures();
 assertStreamingElapsedVarianceFixtures();
 
@@ -257,8 +233,22 @@ function unwrapMouseRegion(component) {
 	}
 	return inner;
 }
-function assertNativeThinkingClicks(component, run = 0) {
+function assertThinkingClicks(component, run = 0) {
 	if (!component.thinkingVisibilityOverrides) return;
+	if (mode !== "streaming") {
+		const region = component.contentContainer.children.filter((child) => typeof child.onMouse === "function")[run];
+		if (!region) throw new Error("thinking lost its native mouse region");
+		const closed = JSON.stringify(region.render(80));
+		for (const opened of [true, false]) {
+			const rows = region.render(80);
+			const result = region.handleMouse({ type: "click", button: "left", x: 0, y: 0, width: 80, height: rows.length, shift: false, alt: false, ctrl: false });
+			if (result?.handled !== true || component.thinkingVisibilityOverrides.size !== 0 || unwrapMouseRegion(region).flipped !== opened)
+				throw new Error("a click did not open or fold one stretch of thinking");
+		}
+		if (JSON.stringify(region.render(80)).length !== closed.length)
+			throw new Error("a second click did not fold the thinking again");
+		return;
+	}
 	for (const width of [1, 80]) {
 		for (const hidden of [true, false]) {
 			const region = component.contentContainer.children.filter((child) => typeof child.onMouse === "function")[run];
@@ -286,14 +276,14 @@ function assertClicksAfterEmptyThinkingRun() {
 			],
 		}, true);
 		const run = precedingRun ? 1 : 0;
-		const expected = mode === "streaming" ? "FoldedThinkingSection" : "ThinkingStepsRows";
+		const expected = mode === "streaming" ? "FoldedThinkingSection" : "ThinkingLook";
 		const assertDecorated = () => {
 			const region = component.contentContainer.children.filter((child) => typeof child.onMouse === "function")[run];
 			if (unwrapMouseRegion(region)?.constructor.name !== expected)
 				throw new Error("empty-run mouse toggle disabled thinking decoration");
 		};
 		assertDecorated();
-		assertNativeThinkingClicks(component, run);
+		assertThinkingClicks(component, run);
 		assertDecorated();
 	}
 }
@@ -320,11 +310,11 @@ if (process.env.ZENTUI_DIRECT_RAIL === "1" && settingsRenderDescriptor?.value) {
 		...settingsRenderDescriptor,
 		value: function directRailProbeRender(...args) {
 			const item = this.items?.find((item) => item.id === "thinkingStepsMode");
-			if (item?.currentValue === "Streaming" && JSON.stringify(item.values) === JSON.stringify(["Streaming", "Tree", "Rail"])) {
+			if (item?.currentValue === "Streaming" && JSON.stringify(item.values) === JSON.stringify(["Calm tail", "Steps", "Rail", "Streaming"])) {
 				// Reorder only this fixture's choices so one real panel Space activation
-				// selects Rail directly, without an intermediate Tree controller update.
+				// selects Rail directly, without intermediate controller updates.
 				// The panel owns activation; it no longer delegates SettingsList.handleInput.
-				item.values = ["Streaming", "Rail", "Tree"];
+				item.values = ["Streaming", "Rail", "Calm tail", "Steps"];
 			}
 			return Reflect.apply(settingsRenderDescriptor.value, this, args);
 		},
@@ -347,7 +337,6 @@ const liveFixture = ${JSON.stringify(liveAssistant)};
 const version = process.env.ZENTUI_PI_VERSION;
 const mode = process.env.ZENTUI_THINKING_MODE ?? "streaming";
 const cleanRows = (rows) => rows.map((text) => text.replace(/\\x1b\\](?:[^\\x07\\x1b]|\\x1b(?!\\\\))*(?:\\x07|\\x1b\\\\)/g, "").replace(/\\x1b\\[[0-?]*[ -/]*[@-~]/g, "").trimEnd());
-const structuralLinkSemantics = ${structuralLinkSemantics.toString()};
 const LIVE_SECTION_START = "__ZENTUI_EXPERIMENTAL_LIVE_START_7D91B2__";
 const LIVE_SECTION_END = "__ZENTUI_EXPERIMENTAL_LIVE_END_7D91B2__";
 const COMPLETED_SECTION_START = "__ZENTUI_EXPERIMENTAL_COMPLETED_START_4A62C9__";
@@ -369,19 +358,15 @@ export default function (pi) {
 			if (factory) ownedProbeWidgets.add(key);
 			else ownedProbeWidgets.delete(key);
 		};
-		if (mode === "rail" || mode === "tree") {
+		if (mode !== "streaming") {
 			const labels = Array.from(
-				{ length: 8 },
+				{ length: 10 },
 				(_, index) =>
-					"PTY label " +
-					(index + 1) +
-					" with *emphasis* and \`code\` plus [link](https://example.com/" +
-					(index + 1) +
-					")",
+					"# PTY **label** " + (index + 1) + " with \`code\` and a [link](https://example.com/" + (index + 1) + ")",
 			);
 			const structuralBlocks = [
-				labels.slice(0, 4).map((label) => "# " + label).join("\\n"),
-				labels.slice(4).map((label) => "# " + label).join("\\n"),
+				labels.slice(0, 4).join("\\n") + "\\n",
+				labels.slice(4).join("\\n") + "\\n\\n" + Array.from({ length: 5 }, (_, index) => "body " + (index + 1)).join("  \\n") + "\\n",
 			];
 			const baseStructuralFixture = {
 				...liveFixture,
@@ -394,64 +379,18 @@ export default function (pi) {
 			let generation = 0;
 			let tested;
 			let initialCalls = [];
-			const crop = (markdown, source, width) => {
-				const rows = markdown.render(width);
-				const first = rows[0];
-				if (!first) return undefined;
-				if (rows.length > 1)
-					return width === 1 ? "…" : truncateToWidth(first, width - 1, "") + "…";
-				return visibleWidth(first) <= width ? first : truncateToWidth(first, width, "…");
-			};
-			const compareAnsi = (component, nativeShape, selected, incomplete, width) => {
+			const inspect = (component, width) => {
 				const rendered = component.render(width);
-				const structuralRows = rendered.filter((row) =>
-					/^\\s*(?:│|┆|├─|└─)/.test(cleanRows([row])[0] ?? ""),
-				);
-				const actualLabels = structuralRows
-					.slice(1)
-					.map((row) => row.replace(/\\x1b\\]133;[ABC]\\x07/g, ""));
-				const outer = nativeShape.paddingX;
-				const innerWidth = width - outer * 2;
-				const expectedLabels = selected.map((label, index) => {
-					const final = index === selected.length - 1;
-					const connector =
-						mode === "rail"
-							? final && incomplete
-								? "│ • "
-								: "│ "
-							: final
-								? incomplete
-									? "└─ • "
-									: "└─ · "
-								: "├─ · ";
-					const budget = innerWidth - visibleWidth(connector);
-					const markdown = new Markdown(
-						label,
-						0,
-						0,
-						nativeShape.theme,
-						nativeShape.defaultTextStyle,
-						nativeShape.options,
-					);
-					const nativeLabel = crop(markdown, label, budget);
-					return (
-						" ".repeat(outer) +
-						ctx.ui.theme.fg("accent", connector) +
-						nativeLabel +
-						" ".repeat(outer)
-					);
-				});
-				const links = structuralLinkSemantics(actualLabels, expectedLabels, width);
+				const allowed = {
+					steps: ["├─ ", "└─ "].map((text) => ctx.ui.theme.fg("borderMuted", text)),
+					rail: ["borderMuted", "accent"].map((color) => ctx.ui.theme.fg(color, "┃")),
+				}[mode] ?? [];
 				return {
 					width,
 					rendered,
-					actualLabels,
-					expectedLabels,
-					exactNativeLabels: JSON.stringify(actualLabels) === JSON.stringify(expectedLabels),
-					linkCapability: links.capability,
-					linkSemantics: links.preserved,
-					croppedWithEllipsis:
-						width > 20 || cleanRows(actualLabels).every((row) => row.includes("…")),
+					connectorsThemed: rendered.every((row) =>
+						!/[├└┃]/.test(row) || allowed.some((text) => row.includes(text)),
+					),
 				};
 			};
 			const createGeneration = () => {
@@ -479,21 +418,6 @@ export default function (pi) {
 						messageIdentity: call.message === structuralFixture,
 					}));
 				}
-				const native = new AssistantMessageComponent(
-					undefined,
-					false,
-					getMarkdownTheme(),
-					"Thinking...",
-					1,
-					[],
-				);
-				Reflect.apply(originalUpdate, native, [structuralFixture, spec.active]);
-				const nativeMarkdown = thinkingMarkdownChild(
-					native.contentContainer?.children,
-					"PTY label 1",
-				);
-				if (!nativeMarkdown) throw new Error("native structural Markdown shape missing");
-				const selected = mode === "rail" ? labels : labels.slice(-5);
 				const record = {
 					generation,
 					themeName: spec.themeName,
@@ -501,12 +425,10 @@ export default function (pi) {
 					constructors: (tested.contentContainer?.children ?? []).map(
 						(child) => unwrapMouseRegion(child).constructor.name,
 					),
-					comparisons: [20, 80].map((width) =>
-						compareAnsi(tested, nativeMarkdown, selected, spec.active, width),
-					),
+					comparisons: [20, 80].map((width) => inspect(tested, width)),
 				};
 				structuralGenerations.push(record);
-				assertNativeThinkingClicks(tested);
+				assertThinkingClicks(tested);
 			};
 			createGeneration();
 			const hidden = new AssistantMessageComponent(
@@ -518,19 +440,10 @@ export default function (pi) {
 				[],
 			);
 			hidden.updateContent(baseStructuralFixture, true);
-			const nativeHidden = new AssistantMessageComponent(
-				undefined,
-				true,
-				getMarkdownTheme(),
-				"Thinking...",
-				1,
-				[],
-			);
-			Reflect.apply(originalUpdate, nativeHidden, [baseStructuralFixture, true]);
 			const transition = new AssistantMessageComponent(undefined, false, getMarkdownTheme(), "Thinking...", 1, []);
 			const transitionFixture = {
 				...liveFixture,
-				content: [{ type: "thinking", thinking: Array.from({ length: 6 }, (_, index) => "# Live transition " + (index + 1)).join("\\n") }],
+				content: [{ type: "thinking", thinking: Array.from({ length: 6 }, (_, index) => "**Live transition " + (index + 1) + "**").join("\\n\\n") }],
 			};
 			transition.updateContent(transitionFixture, true);
 			const widget = {
@@ -571,7 +484,6 @@ export default function (pi) {
 					wrapperCalls: initialCalls.length,
 					testedCalls: initialCalls,
 					hidden80: hidden.render(80),
-					nativeHidden80: nativeHidden.render(80),
 					hiddenStatePreserved: hidden.hideThinkingBlock === true,
 				}) + "\\n",
 			);
@@ -597,7 +509,7 @@ export default function (pi) {
 			messageIdentity: call.message === liveFixture,
 		}));
 		const wrapperCalls = testedCalls.length;
-		assertNativeThinkingClicks(tested);
+		assertThinkingClicks(tested);
 		const signature = (component) => (component.contentContainer?.children ?? []).map((child) => {
 			const visible = unwrapMouseRegion(child);
 			return {
@@ -689,7 +601,7 @@ export default function (pi) {
 		const transition = new AssistantMessageComponent(undefined, false, getMarkdownTheme(), "Thinking...", 1, []);
 		const transitionFixture = {
 			...liveFixture,
-			content: [{ type: "thinking", thinking: Array.from({ length: 6 }, (_, index) => "# Live transition " + (index + 1)).join("\\n") }],
+			content: [{ type: "thinking", thinking: Array.from({ length: 6 }, (_, index) => "**Live transition " + (index + 1) + "**").join("\\n\\n") }],
 		};
 		transition.updateContent(transitionFixture, true);
 		const transitionProbeWidget = {
@@ -782,7 +694,7 @@ environment.update(json.loads(sys.argv[2]))
 probe_path = environment["ZENTUI_PROBE_PATH"]
 supervisor_path = environment["ZENTUI_SUPERVISOR_PATH"]
 rows = 40
-cols = 80 if environment.get("ZENTUI_THINKING_MODE") in ("rail", "tree") else 100
+cols = 80 if environment.get("ZENTUI_THINKING_MODE") in ("tail", "steps", "rail") else 100
 
 class Screen:
     def __init__(self):
@@ -1063,7 +975,7 @@ try:
                 return
         raise TimeoutError("deadline waiting for " + label + ": " + screen.text()[-2000:])
 
-    folded = live_section = expanded = refolded = tree_transition = rail_transition = quiescence_snapshot = ""
+    folded = live_section = expanded = refolded = quiescence_snapshot = ""
     transition_sequence = []
     structural_snapshots = []
 
@@ -1074,34 +986,34 @@ try:
         lines = screen.text().split("\n")
         return header in lines and any(row.startswith("→ " + selected_label + " ") for row in lines)
 
-    def switch_thinking_mode(action, expected_mode, expected_active, expected_row):
+    mode_ids = {"Calm tail": "tail", "Steps": "steps", "Rail": "rail", "Streaming": "streaming"}
+    transition_rows = {"Calm tail": "  Live transition 6 · ", "Steps": "└─ Live transition 6", "Rail": "┃ Live transition 6 · ", "Streaming": "ctrl+t to expand"}
+
+    def switch_thinking_mode(action, expected_mode):
         os.write(master, b"/zentui\r")
         pump_until(lambda: settings_section_ready("Appearance", 1, "Preset"), "settings open")
         os.write(master, b"\t\t\t")
-        pump_until(lambda: settings_section_ready("Thinking (Experimental)", 4, "Enabled") and "Mode     " in screen.text(), "Thinking settings section")
+        pump_until(lambda: settings_section_ready("Thinking", 4, "Enabled") and "Mode     " in screen.text(), "Thinking settings section")
         os.write(master, b"\x1b[B")
         before = screen.text()
-        previous = [value for value in ("Streaming", "Tree", "Rail") if "Mode     " + value in before]
+        previous = [value for value in mode_ids if "Mode     " + value in before]
         if len(previous) != 1: raise AssertionError("could not parse previous Thinking mode: " + before[-2000:])
         os.write(master, action)
         expected_label = "Mode     " + expected_mode
-        expected_status = "Saved: " + expected_mode + " · Active: " + expected_active
-        if expected_mode == "Streaming" and expected_active != "Streaming": expected_status += " · restart required"
+        expected_status = "Saved: " + expected_mode + " · Active: " + expected_mode
         pump_until(lambda: expected_label in screen.text() and expected_status in screen.text(), "Thinking mode " + expected_mode)
         settings_snapshot = screen.text()
         status_rows = [row.strip() for row in settings_snapshot.split("\n") if row.strip().startswith("Saved: ")]
-        status_regions = [row.split(" Rail shows", 1)[0].split(" Live switching", 1)[0] for row in status_rows]
+        status_regions = [row.split(" Calm tail keeps", 1)[0].split(" Turning it on", 1)[0] for row in status_rows]
         if not status_regions or any(row != expected_status for row in status_regions):
             raise AssertionError("unexpected complete Thinking status regions: " + repr(status_regions))
         os.write(master, b"\x1b")
-        expected_resource = 1 if expected_active == "Streaming" else 0
-        expected_resources = "__ZENTUI_RESOURCES__ input=" + str(expected_resource) + " timer=" + str(expected_resource)
+        expected_resources = "__ZENTUI_RESOURCES__ input=1 timer=1"
         def exact_resource_rows():
             return [row.strip() for row in screen.text().split("\n") if row.strip().startswith("__ZENTUI_RESOURCES__")]
-        pump_until(lambda: expected_row in screen.text() and exact_resource_rows() == [expected_resources] and "__ZENTUI_EXPERIMENTAL_TRANSITION_START_52F0A8__" in screen.text() and "__ZENTUI_EXPERIMENTAL_TRANSITION_END_52F0A8__" in screen.text(), expected_mode + " transition screen")
+        pump_until(lambda: transition_rows[expected_mode] in screen.text() and exact_resource_rows() == [expected_resources] and "__ZENTUI_EXPERIMENTAL_TRANSITION_START_52F0A8__" in screen.text() and "__ZENTUI_EXPERIMENTAL_TRANSITION_END_52F0A8__" in screen.text(), expected_mode + " transition screen")
         snapshot = screen.text()
-        transition_sequence.append({"from": previous[0].lower(), "to": expected_mode.lower(), "mode": expected_active.lower(), "saved": expected_mode.lower(), "active": expected_active.lower(), "status": expected_status, "statusRows": status_regions, "resources": expected_resources, "settingsScreen": settings_snapshot, "screen": snapshot})
-        return snapshot
+        transition_sequence.append({"from": mode_ids[previous[0]], "to": mode_ids[expected_mode], "status": expected_status, "statusRows": status_regions, "resources": expected_resources, "settingsScreen": settings_snapshot, "screen": snapshot})
 
     if environment.get("ZENTUI_QUIESCENCE_SIMULATION") == "1":
         pump_until(lambda: "TRANSIENT_READY" in screen.text() and "STABLE_GATE" in screen.text(), "stable simulated state")
@@ -1115,10 +1027,10 @@ try:
     elif environment.get("ZENTUI_DIRECT_RAIL") == "1":
         pump_until(lambda: os.path.exists(probe_path) and os.path.getsize(probe_path) > 0 and "__ZENTUI_EXPERIMENTAL_TRANSITION_START_52F0A8__" in screen.text() and "__ZENTUI_RESOURCES__ input=1 timer=1" in screen.text(), "direct Rail transition readiness")
         folded = screen.text()
-        rail_transition = switch_thinking_mode(b" ", "Rail", "Rail", "│ • Live transition 6")
+        switch_thinking_mode(b" ", "Rail")
         os.write(master, b"\x04")
         pump_until(lambda: status is not None, "process exit")
-    elif environment.get("ZENTUI_THINKING_MODE") in ("rail", "tree"):
+    elif environment.get("ZENTUI_THINKING_MODE") in ("tail", "steps", "rail"):
         def sentinel_rows(snapshot, start, end):
             values = snapshot.split("\n")
             try: start_index = next(i for i, row in enumerate(values) if row.strip() == start)
@@ -1147,13 +1059,9 @@ try:
                 os.write(master, b"\x1d")
                 next_start = "«Z" + str(generation + 1) + "W80»"
                 pump_until(lambda next_start=next_start: next_start in screen.text(), "structural generation " + str(generation + 1))
-        mode = environment.get("ZENTUI_THINKING_MODE")
-        if mode == "rail":
-            tree_transition = switch_thinking_mode(b" ", "Tree", "Tree", "└─ • Live transition 6")
-            switch_thinking_mode(b" ", "Streaming", "Tree", "└─ • Live transition 6")
-        else:
-            rail_transition = switch_thinking_mode(b" ", "Rail", "Rail", "│ • Live transition 6")
-            switch_thinking_mode(b" ", "Streaming", "Rail", "│ • Live transition 6")
+        order = list(mode_ids)
+        current = list(mode_ids.values()).index(environment.get("ZENTUI_THINKING_MODE"))
+        for step in (1, 2): switch_thinking_mode(b" ", order[(current + step) % len(order)])
         os.write(master, b"\x04")
         pump_until(lambda: status is not None, "process exit")
     else:
@@ -1172,8 +1080,7 @@ try:
         pump_until(lambda: "PTY exact row 8" not in screen.text() and "__ZENTUI_EXPERIMENTAL_COMPLETED_START_4A62C9__" in screen.text(), "refolded screen")
         refolded = screen.text()
 
-        tree_transition = switch_thinking_mode(b" ", "Tree", "Tree", "└─ • Live transition 6")
-        rail_transition = switch_thinking_mode(b" ", "Rail", "Rail", "│ • Live transition 6")
+        for expected in ("Calm tail", "Steps", "Rail"): switch_thinking_mode(b" ", expected)
         os.write(master, b"\x04")
         pump_until(lambda: status is not None, "process exit")
 finally:
@@ -1194,8 +1101,6 @@ print(json.dumps({
     "liveSection": live_section,
     "expanded": expanded,
     "refolded": refolded,
-    "treeTransition": tree_transition,
-    "railTransition": rail_transition,
     "transitionSequence": transition_sequence,
     "quiescenceSnapshot": quiescence_snapshot,
     "structuralSnapshots": structural_snapshots,
@@ -1204,6 +1109,36 @@ print(json.dumps({
     "pid": pid,
 }))
 `;
+
+/** What one stretch of thinking with ten headings and five text rows shows on a real screen. */
+function expectedLookRows(mode, width, active) {
+	const full = width > 20 ? width - 1 : width;
+	const label = (index) => `PTY label ${index} with code and a link`;
+	const cut = (text, room) => (text.length > room ? `${text.slice(0, room - 1)}…` : text);
+	const time = " · 1s";
+	const live = {
+		tail: () => [
+			`  ${cut(label(10), full - 2 - time.length)}${time}`,
+			...[3, 4, 5].map((index) => `  body ${index}`),
+		],
+		steps: () => [
+			cut(`  Thinking${time} · 10 steps`, full),
+			"  ├─ 2 earlier",
+			...[3, 4, 5, 6, 7, 8, 9].map((index) => `  ├─ ${cut(label(index), full - 5)}`),
+			`  └─ ${cut(label(10), full - 5)}`,
+		],
+		rail: () => [
+			`┃ ${cut(label(10), full - 2 - time.length)}${time}`,
+			...[3, 4, 5].map((index) => `┃ body ${index}`),
+		],
+	};
+	const settled = () => {
+		const row = mode === "steps" ? "  Thought · 10 steps" : "  Thought";
+		const room = full - row.length - 3;
+		return [room > 3 ? `${row} · ${cut(label(10), room)}` : row];
+	};
+	return withoutTime(["", ...(active ? live[mode]() : settled())]);
+}
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -1677,38 +1612,47 @@ while True: time.sleep(1)
 		];
 		const transitionStart = "__ZENTUI_EXPERIMENTAL_TRANSITION_START_52F0A8__";
 		const transitionEnd = "__ZENTUI_EXPERIMENTAL_TRANSITION_END_52F0A8__";
-		const treeTransitionRows = extractSentinelRows(
-			result.treeTransition,
-			transitionStart,
-			transitionEnd,
-		);
-		const railTransitionRows = extractSentinelRows(
-			result.railTransition,
-			transitionStart,
-			transitionEnd,
-		);
-		const expectedTreeTransitionRows = [
-			"",
-			" ┆ Thinking",
-			" ├─ · Live transition 2",
-			" ├─ · Live transition 3",
-			" ├─ · Live transition 4",
-			" ├─ · Live transition 5",
-			" └─ • Live transition 6",
-		];
-		const expectedRailTransitionRows = [
-			"",
-			" │ Thinking",
-			" │ Live transition 1",
-			" │ Live transition 2",
-			" │ Live transition 3",
-			" │ Live transition 4",
-			" │ Live transition 5",
-			" │ • Live transition 6",
-		];
+		const expectedTransitionRows = {
+			tail: ["", "  Live transition 6 · <time>", "", "", ""],
+			steps: [
+				"",
+				"  Thinking · <time> · 6 steps",
+				"  ├─ Live transition 1",
+				"  ├─ Live transition 2",
+				"  ├─ Live transition 3",
+				"  ├─ Live transition 4",
+				"  ├─ Live transition 5",
+				"  └─ Live transition 6",
+			],
+			rail: ["", "┃ Live transition 6 · <time>", "┃", "┃", "┃"],
+		};
+		const activeResources = "__ZENTUI_RESOURCES__ input=1 timer=1";
+		/** Status, resources and rows of one live switch, or what was wrong with it. */
+		const transitionFailure = (transition) => {
+			const resources = transition.screen
+				.split("\n")
+				.map((row) => row.trim())
+				.filter((row) => row.startsWith("__ZENTUI_RESOURCES__"));
+			const rows = withoutTime(
+				extractSentinelRows(transition.screen, transitionStart, transitionEnd),
+			);
+			const expected = expectedTransitionRows[transition.to];
+			const checks = {
+				status: transition.settingsScreen
+					.split("\n")
+					.some((row) => row.trim() === transition.status),
+				everyStatus: transition.statusRows.every((row) => row === transition.status),
+				resources: JSON.stringify(resources) === JSON.stringify([activeResources]),
+				rows: expected
+					? JSON.stringify(rows) === JSON.stringify(expected)
+					: rows.some((row) => streamingHeaderPattern.test(row)),
+			};
+			return Object.values(checks).every(Boolean) ? undefined : { checks, rows, resources };
+		};
 		const expectedTransitionPairs = [
-			["streaming", "tree"],
-			["tree", "rail"],
+			["streaming", "tail"],
+			["tail", "steps"],
+			["steps", "rail"],
 		];
 		if (
 			JSON.stringify(result.transitionSequence?.map(({ from, to }) => [from, to])) !==
@@ -1729,37 +1673,11 @@ while True: time.sleep(1)
 				`Pi ${version} startup Streaming resources were not exactly 1/1: ${JSON.stringify(startupResourceRows)}`,
 			);
 		for (const transition of result.transitionSequence) {
-			const resourceRows = transition.screen
-				.split("\n")
-				.map((row) => row.trim())
-				.filter((row) => /^__ZENTUI_RESOURCES__ input=\d+ timer=\d+$/.test(row));
-			const resourceMatch = resourceRows[0]?.match(
-				/^__ZENTUI_RESOURCES__ input=(\d+) timer=(\d+)$/,
-			);
-			const expectedResource = transition.mode === "streaming" ? 1 : 0;
-			if (
-				!transition.settingsScreen.split("\n").some((row) => row.trim() === transition.status) ||
-				resourceRows.length !== 1 ||
-				Number(resourceMatch?.[1]) !== expectedResource ||
-				Number(resourceMatch?.[2]) !== expectedResource ||
-				resourceRows[0] !== transition.resources
-			)
+			const failure = transitionFailure(transition);
+			if (failure)
 				throw new Error(
-					`Pi ${version} transition state/resources were incorrect: ${JSON.stringify(transition)}`,
+					`Pi ${version} ${transition.from}->${transition.to} live switch was incorrect: ${boundedJson(failure)}`,
 				);
-			const rows = extractSentinelRows(transition.screen, transitionStart, transitionEnd);
-			const expectedRows =
-				transition.mode === "tree"
-					? expectedTreeTransitionRows
-					: transition.mode === "rail"
-						? expectedRailTransitionRows
-						: undefined;
-			if (expectedRows && JSON.stringify(rows) !== JSON.stringify(expectedRows))
-				throw new Error(
-					`Pi ${version} ${transition.mode} direct transition rows were incorrect: ${JSON.stringify(rows)}`,
-				);
-			if (transition.mode === "streaming" && !rows.some((row) => row.includes("Thinking")))
-				throw new Error(`Pi ${version} direct Streaming transition did not fold`);
 		}
 		if (JSON.stringify(foldedCompletedRows) !== JSON.stringify(expectedFoldedCompletedRows))
 			throw new Error(
@@ -1772,14 +1690,6 @@ while True: time.sleep(1)
 		if (JSON.stringify(refoldedCompletedRows) !== JSON.stringify(expectedFoldedCompletedRows))
 			throw new Error(
 				`Pi ${version} exact refolded completed rows were incorrect: ${JSON.stringify(refoldedCompletedRows)}`,
-			);
-		if (JSON.stringify(treeTransitionRows) !== JSON.stringify(expectedTreeTransitionRows))
-			throw new Error(
-				`Pi ${version} exact live Tree transition rows were incorrect: ${JSON.stringify(treeTransitionRows)}`,
-			);
-		if (JSON.stringify(railTransitionRows) !== JSON.stringify(expectedRailTransitionRows))
-			throw new Error(
-				`Pi ${version} exact live Rail transition rows were incorrect: ${JSON.stringify(railTransitionRows)}`,
 			);
 		if (!existsSync(probePath)) throw new Error(`Pi ${version} probe artifact missing`);
 		const probes = readFileSync(probePath, "utf8")
@@ -1938,15 +1848,6 @@ while True: time.sleep(1)
 			.split("\n")
 			.map((line) => JSON.parse(line));
 		const directTransition = directRail.transitionSequence?.[0];
-		const directRows = extractSentinelRows(
-			directTransition?.screen ?? "",
-			transitionStart,
-			transitionEnd,
-		);
-		const directResources = (directTransition?.screen ?? "")
-			.split("\n")
-			.map((row) => row.trim())
-			.filter((row) => row.startsWith("__ZENTUI_RESOURCES__"));
 		const directShutdown = directProbes.at(-1);
 		if (
 			directRail.exit !== 0 ||
@@ -1954,13 +1855,7 @@ while True: time.sleep(1)
 			hasExtensionLoaderDiagnostic(directRail.raw) ||
 			JSON.stringify(directRail.transitionSequence?.map(({ from, to }) => [from, to])) !==
 				JSON.stringify([["streaming", "rail"]]) ||
-			directTransition?.saved !== "rail" ||
-			directTransition?.active !== "rail" ||
-			directTransition?.status !== "Saved: Rail · Active: Rail" ||
-			directTransition?.statusRows?.some((row) => row !== "Saved: Rail · Active: Rail") ||
-			JSON.stringify(directResources) !==
-				JSON.stringify(["__ZENTUI_RESOURCES__ input=0 timer=0"]) ||
-			JSON.stringify(directRows) !== JSON.stringify(expectedRailTransitionRows) ||
+			transitionFailure(directTransition) !== undefined ||
 			directShutdown?.controllerResources?.inputs !== 0 ||
 			directShutdown?.controllerResources?.timers !== 0 ||
 			directShutdown?.restored !== true ||
@@ -1970,7 +1865,7 @@ while True: time.sleep(1)
 			directShutdown?.widgetOwnershipCount !== 0
 		)
 			throw new Error(
-				`Pi ${version} direct Streaming->Rail PTY probe failed: ${boundedJson({ directTransition, directRows, directResources, directShutdown, exit: directRail.exit, groupAlive: directRail.groupAlive })}`,
+				`Pi ${version} direct Streaming->Rail PTY probe failed: ${boundedJson({ directTransition, directShutdown, exit: directRail.exit, groupAlive: directRail.groupAlive })}`,
 			);
 
 		writeFileSync(
@@ -2027,10 +1922,10 @@ while True: time.sleep(1)
 				`Pi ${version} active Streaming shutdown PTY probe failed: ${boundedJson({ transitions: activeShutdown.transitionSequence, activeStartupResources, activeShutdownFinal, exit: activeShutdown.exit, groupAlive: activeShutdown.groupAlive })}`,
 			);
 		console.log(
-			`${runtimeVersion} direct/shutdown: Streaming->Rail rows=exact status="${directTransition.status}" resources=${directResources[0]} active-Streaming-EOF=1/1->${activeShutdownFinal.controllerResources.inputs}/${activeShutdownFinal.controllerResources.timers} descriptor=${JSON.stringify(activeShutdownFinal.descriptorEvidence.fields)} widgets=0 process-group=gone`,
+			`${runtimeVersion} direct/shutdown: Streaming->Rail rows=exact status="${directTransition.status}" resources=${directTransition.resources} active-Streaming-EOF=1/1->${activeShutdownFinal.controllerResources.inputs}/${activeShutdownFinal.controllerResources.timers} descriptor=${JSON.stringify(activeShutdownFinal.descriptorEvidence.fields)} widgets=0 process-group=gone`,
 		);
 
-		for (const mode of ["rail", "tree"]) {
+		for (const mode of ["tail", "steps", "rail"]) {
 			writeFileSync(
 				join(agentDir, "zentui.json"),
 				JSON.stringify({
@@ -2064,16 +1959,12 @@ while True: time.sleep(1)
 			) {
 				throw new Error(`Pi ${version} ${mode} PTY/process probe failed`);
 			}
-			const expectedModeTransitions =
-				mode === "rail"
-					? [
-							["rail", "tree"],
-							["tree", "streaming"],
-						]
-					: [
-							["tree", "rail"],
-							["rail", "streaming"],
-						];
+			const order = ["tail", "steps", "rail", "streaming"];
+			const next = (step) => order[(order.indexOf(mode) + step) % order.length];
+			const expectedModeTransitions = [
+				[mode, next(1)],
+				[next(1), next(2)],
+			];
 			if (
 				JSON.stringify(modeResult.transitionSequence?.map(({ from, to }) => [from, to])) !==
 				JSON.stringify(expectedModeTransitions)
@@ -2081,27 +1972,11 @@ while True: time.sleep(1)
 				throw new Error(
 					`Pi ${version} ${mode} exact transition sequence was incorrect: ${JSON.stringify(modeResult.transitionSequence)}`,
 				);
-			for (const [index, transition] of modeResult.transitionSequence.entries()) {
-				const expectedActive = mode === "rail" ? "tree" : "rail";
-				const expectedSaved = index === 0 ? expectedActive : "streaming";
-				const expectedStatus = `Saved: ${expectedSaved[0].toUpperCase()}${expectedSaved.slice(1)} · Active: ${expectedActive[0].toUpperCase()}${expectedActive.slice(1)}${index === 1 ? " · restart required" : ""}`;
-				const expectedRows =
-					expectedActive === "tree" ? expectedTreeTransitionRows : expectedRailTransitionRows;
-				const rows = extractSentinelRows(transition.screen, transitionStart, transitionEnd);
-				const resources = transition.screen
-					.split("\n")
-					.map((row) => row.trim())
-					.filter((row) => row.startsWith("__ZENTUI_RESOURCES__"));
-				if (
-					transition.active !== expectedActive ||
-					transition.saved !== expectedSaved ||
-					transition.status !== expectedStatus ||
-					transition.statusRows.some((row) => row !== expectedStatus) ||
-					JSON.stringify(resources) !== JSON.stringify(["__ZENTUI_RESOURCES__ input=0 timer=0"]) ||
-					JSON.stringify(rows) !== JSON.stringify(expectedRows)
-				)
+			for (const transition of modeResult.transitionSequence) {
+				const failure = transitionFailure(transition);
+				if (failure)
 					throw new Error(
-						`Pi ${version} ${mode} transition status/resources/screen mismatch: ${JSON.stringify(transition)}`,
+						`Pi ${version} ${transition.from}->${transition.to} live switch was incorrect: ${boundedJson(failure)}`,
 					);
 			}
 			const modeProbes = readFileSync(modeProbePath, "utf8")
@@ -2118,14 +1993,13 @@ while True: time.sleep(1)
 						.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
 						.trimEnd(),
 				);
-			const clean = (rows) => cleanExact(rows).filter((text) => text.trim().length > 0);
 			const generations = completedStructural?.structuralGenerations ?? [];
 			const snapshots = modeResult.structuralSnapshots ?? [];
 			const modeCall = structural?.testedCalls?.[0];
 			let generationFailure;
 			for (const generation of generations) {
 				const replacementCount = generation.constructors.filter(
-					(name) => name === "ThinkingStepsRows",
+					(name) => name === "ThinkingLook",
 				).length;
 				if (replacementCount !== 1) {
 					generationFailure = {
@@ -2140,42 +2014,21 @@ while True: time.sleep(1)
 						(value) =>
 							value.generation === generation.generation && value.width === comparison.width,
 					);
-					const exactScreen =
-						JSON.stringify(snapshot?.rows) === JSON.stringify(cleanExact(comparison.rendered));
-					const structuralRows = clean(comparison.rendered).filter((row) =>
-						/^(?:│|┆|├─|└─)/.test(row.trimStart()),
-					);
-					const labels = structuralRows.slice(1);
-					const expectedFirst = mode === "rail" ? "PTY label 1" : "PTY label 4";
-					const expectedFinal = generation.active
-						? mode === "rail"
-							? "│ • PTY label 8"
-							: "└─ • PTY label 8"
-						: mode === "rail"
-							? "│ PTY label 8"
-							: "└─ · PTY label 8";
+					const rows = withoutTime(cleanExact(comparison.rendered));
+					const expectedRows = expectedLookRows(mode, comparison.width, generation.active);
 					const predicates = {
 						snapshotPresent: Boolean(snapshot),
-						exactScreen,
-						exactNativeLabels: comparison.exactNativeLabels === true,
-						linkSemantics: comparison.linkSemantics === true,
-						croppedWithEllipsis: comparison.croppedWithEllipsis === true,
-						structuralRowCount: structuralRows.length === (mode === "rail" ? 9 : 6),
-						oneTitle: structuralRows.filter((row) => row.includes("Thinking")).length === 1,
-						labelCount: labels.length === (mode === "rail" ? 8 : 5),
-						firstLabel: labels[0]?.includes(expectedFirst) === true,
-						finalLabel: labels.at(-1)?.includes(expectedFinal) === true,
-						nonemptyLabels: !labels.some((row) => row.trim().length === 0),
+						exactScreen: JSON.stringify(withoutTime(snapshot?.rows ?? [])) === JSON.stringify(rows),
+						exactRows: JSON.stringify(rows) === JSON.stringify(expectedRows),
+						connectorsThemed: comparison.connectorsThemed === true,
 					};
 					if (!Object.values(predicates).every(Boolean)) {
 						generationFailure = {
 							generation: generation.generation,
 							width: comparison.width,
-							linkCapability: comparison.linkCapability,
 							predicates,
-							structuralRows,
-							actualLabels: comparison.actualLabels,
-							expectedLabels: comparison.expectedLabels,
+							rows,
+							expectedRows,
 							snapshot: snapshot?.rows,
 						};
 						break;
@@ -2191,17 +2044,7 @@ while True: time.sleep(1)
 				["light", true],
 				["light", false],
 			];
-			const hiddenExact = structural?.hidden80;
-			const nativeHiddenExact = structural?.nativeHidden80;
-			const hiddenMatchesNativeByteForByte =
-				Array.isArray(hiddenExact) &&
-				Array.isArray(nativeHiddenExact) &&
-				JSON.stringify(hiddenExact) === JSON.stringify(nativeHiddenExact);
-			const nativeHiddenHasThinkingLabel =
-				Array.isArray(nativeHiddenExact) &&
-				nativeHiddenExact.some((row) => row.includes("Thinking..."));
-			const hiddenRows = clean(hiddenExact);
-			const nativeHiddenRows = clean(nativeHiddenExact);
+			const hiddenRows = withoutTime(cleanExact(structural?.hidden80));
 			const summaryPredicates = {
 				probeRecordCount: modeProbes.length === 2,
 				ready: structural?.ready === true,
@@ -2215,9 +2058,8 @@ while True: time.sleep(1)
 					JSON.stringify(generations.map(({ themeName, active }) => [themeName, active])) ===
 					JSON.stringify(expectedThemeStates),
 				generationsValid: !generationFailure,
-				hiddenHasNoStructuralLabels: !hiddenRows.some((row) => row.includes("PTY label")),
-				hiddenMatchesNativeByteForByte,
-				nativeHiddenHasThinkingLabel,
+				hiddenShowsOnlyThatItThinks:
+					JSON.stringify(hiddenRows) === JSON.stringify(["", "  Thinking · <time>"]),
 				hiddenStatePreserved: structural?.hiddenStatePreserved === true,
 				width20Rendered: completedStructural?.structuralWidths?.includes(20) === true,
 				width80Rendered: completedStructural?.structuralWidths?.includes(80) === true,
@@ -2241,7 +2083,6 @@ while True: time.sleep(1)
 							themeStates: generations.map(({ themeName, active }) => [themeName, active]),
 							snapshotKeys: snapshots.map(({ generation, width }) => [generation, width]),
 							hiddenRows,
-							nativeHiddenRows,
 							structuralWidths: completedStructural?.structuralWidths,
 						},
 					})}`,
@@ -2253,15 +2094,8 @@ while True: time.sleep(1)
 				width,
 				rows,
 			}));
-			const linkCapabilities = [
-				...new Set(
-					generations.flatMap((generation) =>
-						generation.comparisons.map((comparison) => comparison.linkCapability),
-					),
-				),
-			];
 			console.log(
-				`${runtimeVersion} ${mode}: private-wrapper=exact args=${modeCall.count}:${String(modeCall.isStreaming)} contiguous-run=one-title labels=${mode === "rail" ? "all-8" : "latest-5"} exact-screen=${JSON.stringify(screenArrays)} ansi=current/dark/light:host-Markdown-exact+connector-accent-only links=${linkCapabilities.join("+")}:preserved width=20/80 ellipsis=yes active->settled=yes hidden=native-byte-exact:${JSON.stringify(hiddenExact)} label=Thinking... descriptor=${JSON.stringify(completedStructural.descriptorEvidence.fields)} process-group=gone`,
+				`${runtimeVersion} ${mode}: private-wrapper=exact args=${modeCall.count}:${String(modeCall.isStreaming)} contiguous-run=one-title exact-screen=${JSON.stringify(screenArrays)} themes=current/dark/light width=20/80 active->settled=yes hidden=${JSON.stringify(hiddenRows)} descriptor=${JSON.stringify(completedStructural.descriptorEvidence.fields)} process-group=gone`,
 			);
 		}
 
@@ -2299,30 +2133,9 @@ while True: time.sleep(1)
 				.split("\n")
 				.map((line) => JSON.parse(line));
 			const fullscreenShutdown = fullscreenProbes.at(-1);
-			const fullscreenTransitionsValid = fullscreen.transitionSequence?.every((transition) => {
-				const expected = transition.mode === "streaming" ? 1 : 0;
-				const resources = transition.screen
-					.split("\n")
-					.map((row) => row.trim())
-					.filter((row) => /^__ZENTUI_RESOURCES__ input=\d+ timer=\d+$/.test(row));
-				const parsed = resources[0]?.match(/^__ZENTUI_RESOURCES__ input=(\d+) timer=(\d+)$/);
-				const rows = extractSentinelRows(transition.screen, transitionStart, transitionEnd);
-				const expectedRows =
-					transition.mode === "tree"
-						? expectedTreeTransitionRows
-						: transition.mode === "rail"
-							? expectedRailTransitionRows
-							: undefined;
-				return (
-					transition.settingsScreen.split("\n").some((row) => row.trim() === transition.status) &&
-					resources.length === 1 &&
-					Number(parsed?.[1]) === expected &&
-					Number(parsed?.[2]) === expected &&
-					(expectedRows
-						? JSON.stringify(rows) === JSON.stringify(expectedRows)
-						: rows.some((row) => /^ Thinking \d+\.\d+s {2}\(ctrl\+t to expand\)$/.test(row)))
-				);
-			});
+			const fullscreenTransitionsValid = fullscreen.transitionSequence?.every(
+				(transition) => transitionFailure(transition) === undefined,
+			);
 			if (
 				fullscreen.exit !== 0 ||
 				fullscreen.groupAlive ||
@@ -2396,12 +2209,12 @@ while True: time.sleep(1)
 				);
 			assertNoTransientArtifacts(version, "fullscreen PTY cases", versionRoot, agentDir, home);
 			console.log(
-				`${runtimeVersion} fullscreen: live=Streaming->Tree,Tree->Rail entering-Streaming=restart-only rows/status/resources=exact active-Streaming-EOF=1/1->${fullscreenActiveFinal.controllerResources.inputs}/${fullscreenActiveFinal.controllerResources.timers} descriptor=${JSON.stringify(fullscreenActiveFinal.descriptorEvidence.fields)} widget-ownership=0 process-group=gone artifacts=none`,
+				`${runtimeVersion} fullscreen: live=Streaming->Calm-tail->Steps->Rail rows/status/resources=exact active-Streaming-EOF=1/1->${fullscreenActiveFinal.controllerResources.inputs}/${fullscreenActiveFinal.controllerResources.timers} descriptor=${JSON.stringify(fullscreenActiveFinal.descriptorEvidence.fields)} widget-ownership=0 process-group=gone artifacts=none`,
 			);
 		}
 
 		console.log(
-			`${runtimeVersion}: measured=${JSON.stringify(attestation.versions)} live=Thinking sentinel-rows=${JSON.stringify(extractedLiveRows)} header-index=${extractedLiveHeaderIndexes[0]} native-tail=${JSON.stringify(expectedScreenTail)} exact=5/5 wrapped=row4-continuation+rows5-8 args=${call.count}:${String(call.isStreaming)} wrapperCalls=${live.wrapperCalls} identities=exact ordered-collisions=thinking2+text1/equal1+text1 contiguous=coalesced1 tool-separated=2 binding=validated-ctrl+t descriptor=${JSON.stringify(probes.at(-1).descriptorEvidence.fields)} restored-completed=Thought folded=${JSON.stringify(foldedCompletedRows)} expanded=${JSON.stringify(expandedCompletedRows)} refolded=${JSON.stringify(refoldedCompletedRows)} live-transitions=Streaming->Tree,Tree->Rail entering-Streaming=restart-only states/resources=${JSON.stringify(result.transitionSequence.map(({ from, to, status, resources }) => ({ from, to, status, resources })))} tree=${JSON.stringify(treeTransitionRows)} rail=${JSON.stringify(railTransitionRows)} hidden-start=preserved widget=removed artifacts=none handshake=${result.supervisor.handshake} cleanup-signals=${JSON.stringify(result.supervisor.cleanupSignals ?? [])} python=${result.supervisor.pythonPid}:reaped pi=${result.supervisor.piPid}:reaped group=${result.supervisor.piPgid}:gone`,
+			`${runtimeVersion}: measured=${JSON.stringify(attestation.versions)} live=Thinking sentinel-rows=${JSON.stringify(extractedLiveRows)} header-index=${extractedLiveHeaderIndexes[0]} native-tail=${JSON.stringify(expectedScreenTail)} exact=5/5 wrapped=row4-continuation+rows5-8 args=${call.count}:${String(call.isStreaming)} wrapperCalls=${live.wrapperCalls} identities=exact ordered-collisions=thinking2+text1/equal1+text1 contiguous=coalesced1 tool-separated=2 binding=validated-ctrl+t descriptor=${JSON.stringify(probes.at(-1).descriptorEvidence.fields)} restored-completed=Thought folded=${JSON.stringify(foldedCompletedRows)} expanded=${JSON.stringify(expandedCompletedRows)} refolded=${JSON.stringify(refoldedCompletedRows)} live-transitions=Streaming->Calm-tail->Steps->Rail states/resources=${JSON.stringify(result.transitionSequence.map(({ from, to, status, resources }) => ({ from, to, status, resources })))} hidden-start=preserved widget=removed artifacts=none handshake=${result.supervisor.handshake} cleanup-signals=${JSON.stringify(result.supervisor.cleanupSignals ?? [])} python=${result.supervisor.pythonPid}:reaped pi=${result.supervisor.piPid}:reaped group=${result.supervisor.piPgid}:gone`,
 		);
 	}
 } finally {

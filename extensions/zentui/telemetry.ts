@@ -9,6 +9,8 @@ import {
 
 export type FooterTelemetry = {
 	subscription?: boolean;
+	/** Set only when Radius reports pay-as-you-go credits for the selected model. */
+	payAsYouGo?: boolean;
 	autoCompaction?: boolean;
 };
 
@@ -47,10 +49,13 @@ function resolveSubscription(ctx: ExtensionContext): boolean | undefined {
 	try {
 		const registry = ctx.modelRegistry as {
 			isUsingOAuth?: (candidate: typeof model) => unknown;
+			getProvider?: (id: string) => { auth?: { oauth?: { isSubscription?: unknown } } } | undefined;
 		};
 		if (typeof registry?.isUsingOAuth !== "function") return undefined;
 		const result = registry.isUsingOAuth(model);
-		return typeof result === "boolean" ? result : undefined;
+		if (result !== true) return typeof result === "boolean" ? result : undefined;
+		// Signing in is not a subscription: OpenRouter and Radius sign-ins can bill per use.
+		return registry.getProvider?.(model.provider)?.auth?.oauth?.isSubscription === true;
 	} catch {
 		return undefined;
 	}
@@ -103,6 +108,14 @@ function readAutoCompaction(settings: SettingsManagerLike): boolean | undefined 
 
 /** One owner-local settings snapshot; OAuth is deliberately never cached. */
 export class FooterTelemetryController {
+	private radius:
+		| {
+				session: ExtensionContext["sessionManager"];
+				provider: string;
+				modelId: string;
+				pool: "plan" | "payg";
+		  }
+		| undefined;
 	private snapshot:
 		| { key: string; session: ExtensionContext["sessionManager"]; enabled: boolean }
 		| undefined;
@@ -113,6 +126,35 @@ export class FooterTelemetryController {
 		this.snapshot = undefined;
 	}
 
+	/**
+	 * Remember which Radius credits paid for the latest successful response, as Pi's own footer
+	 * does. Returns whether the billing label may have changed.
+	 */
+	recordResponse(ctx: ExtensionContext, status: number, headers: unknown): boolean {
+		if (status < 200 || status >= 300) return false;
+		const model = ctx.model;
+		const pool =
+			model?.api === "pi-messages"
+				? (headers as Record<string, unknown> | undefined)?.["x-radius-credit-pool"]
+				: undefined;
+		const previous = this.radiusPool(ctx);
+		this.radius =
+			model && (pool === "plan" || pool === "payg")
+				? { session: ctx.sessionManager, provider: model.provider, modelId: model.id, pool }
+				: undefined;
+		return this.radiusPool(ctx) !== previous;
+	}
+
+	private radiusPool(ctx: ExtensionContext): "plan" | "payg" | undefined {
+		const last = this.radius;
+		return last &&
+			last.session === ctx.sessionManager &&
+			last.provider === ctx.model?.provider &&
+			last.modelId === ctx.model.id
+			? last.pool
+			: undefined;
+	}
+
 	refresh(ctx: ExtensionContext, demand: TelemetryDemand): FooterTelemetry {
 		this.reset();
 		return this.resolve(ctx, demand);
@@ -120,8 +162,14 @@ export class FooterTelemetryController {
 
 	resolve(ctx: ExtensionContext, demand: TelemetryDemand): FooterTelemetry {
 		if (!demand.autoCompaction) this.reset();
+		const pool = demand.subscription ? this.radiusPool(ctx) : undefined;
 		return {
-			subscription: demand.subscription ? resolveSubscription(ctx) : undefined,
+			subscription: !demand.subscription
+				? undefined
+				: pool
+					? pool === "plan"
+					: resolveSubscription(ctx),
+			...(pool === "payg" ? { payAsYouGo: true } : {}),
 			autoCompaction: demand.autoCompaction ? this.autoCompaction(ctx) : undefined,
 		};
 	}

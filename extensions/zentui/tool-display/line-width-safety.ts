@@ -22,7 +22,7 @@
  * SOFTWARE.
  */
 import { normalizeDiffRenderWidth } from "./diff-presentation.ts";
-import { pluralize } from "./render-utils.ts";
+import { expandHint, pluralize } from "./render-utils.ts";
 
 export interface WidthMeasurementOps {
 	measure(text: string): number;
@@ -32,6 +32,7 @@ export interface WidthMeasurementOps {
 export interface CollapsedDiffHintOptions {
 	remainingLines: number;
 	hiddenHunks: number;
+	expandKey: string;
 }
 
 function guardSafeWidth(width: number): number | undefined {
@@ -93,8 +94,9 @@ export function buildCollapsedDiffHintText(
 				? `${options.hiddenHunks} ${pluralize(options.hiddenHunks, "hunk")}`
 				: undefined;
 
+		const hint = expandHint(options.expandKey);
 		const candidates = [
-			`… (${[remainingText, hiddenHunksText, "Ctrl+O to expand"].filter(Boolean).join(" • ")})`,
+			`… (${[remainingText, hiddenHunksText, hint].filter(Boolean).join(" • ")})`,
 			`… (${[remainingText, hiddenHunksText].filter(Boolean).join(" • ")})`,
 			`… (${[shortRemainingText, shortHiddenHunksText].filter(Boolean).join(" • ")})`,
 			options.hiddenHunks > 0

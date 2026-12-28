@@ -8,7 +8,9 @@ import {
 	renderWriteDiffResult,
 } from "../extensions/zentui/tool-display/diff-renderer.js";
 import { normalizeToolDisplayConfig } from "../extensions/zentui/tool-display/presets.js";
+import { extractTextOutput } from "../extensions/zentui/tool-display/render-utils.js";
 import {
+	boundedContentMetadata,
 	boundedPresentationSource,
 	graphemePrefix,
 	MAX_PRESENTATION_SOURCE_BYTES,
@@ -66,7 +68,7 @@ describe("tool-display/diff", () => {
 			renderEditDiffResult(
 				{ diff: "-12#AB:old\n+12#CD:new\n 13|same\n- 14 legacy\n+ 14 replacement" },
 				{ expanded: true },
-				normalizeToolDisplayConfig({ diffViewMode: "split" }),
+				{ ...normalizeToolDisplayConfig({ diffViewMode: "split" }), expandKey: "Ctrl+O" },
 				theme,
 				"",
 			).render(160),
@@ -79,7 +81,7 @@ describe("tool-display/diff", () => {
 			renderEditDiffResult(
 				{ diff: "@@ -4,1 +8,1 @@\n-old\n+new" },
 				{ expanded: true },
-				normalizeToolDisplayConfig({ diffViewMode: "split" }),
+				{ ...normalizeToolDisplayConfig({ diffViewMode: "split" }), expandKey: "Ctrl+O" },
 				theme,
 				"",
 			).render(160),
@@ -208,7 +210,7 @@ describe("tool-display/diff", () => {
 				renderEditDiffResult(
 					{ diff: "+x\n".repeat(8001) },
 					{ expanded: true },
-					normalizeToolDisplayConfig({}),
+					{ ...normalizeToolDisplayConfig({}), expandKey: "Ctrl+O" },
 					theme,
 					"",
 				).render(80),
@@ -276,7 +278,7 @@ describe("tool-display/diff", () => {
 								fileExistedBeforeWrite: kind !== "create",
 								highlighter: highlight,
 							},
-							config,
+							{ ...config, expandKey: "Ctrl+O" },
 							current,
 							"written",
 						),
@@ -323,7 +325,7 @@ describe("tool-display/diff", () => {
 					fileExistedBeforeWrite: true,
 					highlighter: highlight,
 				},
-				normalizeToolDisplayConfig({}),
+				{ ...normalizeToolDisplayConfig({}), expandKey: "Ctrl+O" },
 				theme,
 				"written",
 			);
@@ -346,9 +348,13 @@ describe("tool-display/diff", () => {
 						expandedPreviewMaxLines: 0,
 						diffViewMode: "unified",
 					});
-					const output = renderEditDiffResult(result, { expanded }, config, theme, "edited").render(
-						width,
-					);
+					const output = renderEditDiffResult(
+						result,
+						{ expanded },
+						{ ...config, expandKey: "Ctrl+O" },
+						theme,
+						"edited",
+					).render(width);
 					for (const line of output) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
 					if (count > 8000) {
 						expect(plain(output.at(-1) ? [output.at(-1) as string] : [])).toMatch(
@@ -367,11 +373,121 @@ describe("tool-display/diff", () => {
 				renderEditDiffResult(
 					{ diff: payload },
 					{ expanded: true },
-					normalizeToolDisplayConfig({ expandedPreviewMaxLines: 0 }),
+					{ ...normalizeToolDisplayConfig({ expandedPreviewMaxLines: 0 }), expandKey: "Ctrl+O" },
 					theme,
 					"edited",
 				).render(80),
 			),
 		).toContain("input capped");
+	});
+	it("keeps independent old/new labels after inserts and deletes", () => {
+		const output = plain(
+			editFixture(
+				" 1|one\n+2|inserted\n 2|two\n-3|three\n-4|four\n 10|ten",
+				() => normalizeToolDisplayConfig({ diffViewMode: "split" }),
+				theme,
+				true,
+			).render(160),
+		);
+		expect(output).toMatch(/2.*two.*3.*two/);
+		expect(output).toMatch(/10.*ten.*9.*ten/);
+	});
+	it("highlights create/add/remove/context while preserving word emphasis and Unicode widths", () => {
+		const highlighter = vi.fn((text: string) => `\x1b[35m${text}\x1b[39m`);
+		const config = () => normalizeToolDisplayConfig({ diffViewMode: "unified" });
+		const created = writeFixture("", "const 界 = '🧪';", config, theme, true, {
+			highlighter,
+			path: "new.ts",
+		});
+		expect(
+			created
+				.render(80)
+				.map((line) => line.trimEnd())
+				.join("\n"),
+		).toContain("\x1b[35m");
+		expect(highlighter).toHaveBeenCalledWith("const 界 = '🧪';", "new.ts");
+		const modified = editFixture(
+			"-1|const old = '🧪';\n+1|const next = '🧫';\n 2|same",
+			config,
+			theme,
+			true,
+			{ highlighter, path: "change.ts" },
+		);
+		const wide = modified.render(120).join("\n");
+		expect(wide).toContain("\x1b[35m");
+		expect(wide).toContain("\x1b[1m");
+		for (const text of ["const old = '🧪';", "const next = '🧫';", "same"])
+			expect(highlighter).toHaveBeenCalledWith(text, "change.ts");
+		for (const width of [8, 18, 60, 120])
+			for (const line of modified.render(width))
+				expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+		expect(plain(modified.render(120))).toContain("🧫");
+	});
+	it("bounds long-line diff work before highlighting/wrapping/materialization", () => {
+		const highlighter = vi.fn((text: string) => text);
+		for (const length of [256 * 1024, 1024 * 1024 - 20]) {
+			const line = "x".repeat(length);
+			const component = editFixture(
+				`+1|${line}`,
+				() => normalizeToolDisplayConfig({ diffViewMode: "unified", diffCollapsedLines: 4 }),
+				theme,
+				false,
+				{ highlighter },
+			);
+			const rendered = component.render(8);
+			expect(rendered.length).toBeLessThanOrEqual(7);
+			expect(rendered.map(visibleWidth).every((width) => width <= 8)).toBe(true);
+			expect(rendered.join("\n")).toContain("…");
+		}
+		expect(highlighter.mock.calls.every(([text]) => text.length <= 16_384)).toBe(true);
+	});
+	it("never sends terminal instructions from a diff to the terminal", () => {
+		const diff = "+1|safe\x1b]0;unsafe-title\x07\x1b[2J text";
+		const output = editFixture(diff, () => normalizeToolDisplayConfig({}), theme, false)
+			.render(80)
+			.join("\n");
+		expect(output).toContain("safe");
+		expect(output).not.toContain("\x1b]0;");
+		expect(output).not.toContain("\x1b[2J");
+	});
+	it("counts ordinary write metadata exactly with no line array, and bounded metadata as lower bounds", () => {
+		for (const content of ["", "\r", "a", "a\n", "a\n\n", "a\r\nb", "界🧪\n"]) {
+			const normalized = content.replace(/\r/g, "");
+			const expected = content ? normalized.split("\n") : [];
+			if (expected.at(-1) === "") expected.pop();
+			expect(boundedContentMetadata(content)).toEqual({
+				lineCount: expected.length,
+				sizeBytes: Buffer.byteLength(content, "utf8"),
+				capped: false,
+			});
+		}
+		const capped = boundedContentMetadata("x\n".repeat(700000));
+		expect(capped.capped).toBe(true);
+		expect(capped.lineCount).toBeLessThanOrEqual(4000);
+		expect(capped.sizeBytes).toBeLessThanOrEqual(MAX_PRESENTATION_SOURCE_BYTES);
+	});
+	it.each([
+		["", 0],
+		["\r", 1],
+		["\r\r\r", 1],
+		["\n", 2],
+		["\r\n", 2],
+		["x\r\n", 2],
+	] as const)("counts the empty last line of %j when asked to", (text, lineCount) => {
+		expect(boundedContentMetadata(text, true)).toEqual({
+			lineCount,
+			sizeBytes: Buffer.byteLength(text),
+			capped: false,
+		});
+	});
+	it("doesn't measure a whole huge output just to notice that it is cut", () => {
+		const text = "x".repeat(3 * 1024 * 1024);
+		const measured = vi.spyOn(Buffer, "byteLength");
+		try {
+			extractTextOutput({ content: [{ type: "text", text }] });
+			expect(measured.mock.calls.some(([input]) => input === text)).toBe(false);
+		} finally {
+			measured.mockRestore();
+		}
 	});
 });

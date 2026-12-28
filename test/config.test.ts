@@ -141,7 +141,7 @@ describe("canonical config resolution", () => {
 				colorSource: "terminal",
 				styles: { framed: {}, "framed-copy-friendly": {}, compact: {}, labeled: {} },
 			},
-			thinkingSteps: { enabled: false, mode: "tree" },
+			thinkingSteps: { enabled: false, mode: "steps", icon: "none" },
 			toolDisplay: defaultConfig.components.toolDisplay,
 			workingLine: {
 				enabled: true,
@@ -608,31 +608,40 @@ describe("thinking-steps config", () => {
 	it("defaults independently and normalizes invalid canonical leaves", () => {
 		const first = mergeConfig({});
 		const second = mergeConfig({});
-		expect(first.components.thinkingSteps).toEqual({ enabled: false, mode: "tree" });
+		expect(first.components.thinkingSteps).toEqual({ enabled: false, mode: "steps", icon: "none" });
 		expect(first.components.thinkingSteps).not.toBe(second.components.thinkingSteps);
 		expect(
 			mergeConfig({ components: { thinkingSteps: { enabled: true, mode: "rail" } } }).components
 				.thinkingSteps,
-		).toEqual({ enabled: true, mode: "rail" });
+		).toEqual({ enabled: true, mode: "rail", icon: "none" });
 		expect(
 			mergeConfig({
 				components: {
 					thinkingSteps: { enabled: true, mode: "streaming" },
 				},
 			}).components.thinkingSteps,
-		).toEqual({ enabled: true, mode: "streaming" });
+		).toEqual({ enabled: true, mode: "streaming", icon: "none" });
 		expect(
 			mergeConfig({
 				components: {
 					thinkingSteps: { enabled: true, mode: "streaming-experimental" },
 				},
 			}).components.thinkingSteps,
-		).toEqual({ enabled: true, mode: "streaming" });
+		).toEqual({ enabled: true, mode: "streaming", icon: "none" });
+		expect(
+			mergeConfig({ components: { thinkingSteps: { mode: "tail", icon: "edge" } } }).components
+				.thinkingSteps,
+		).toEqual({ enabled: false, mode: "tail", icon: "edge" });
+		// Tree became Steps; an unknown icon falls back.
+		expect(
+			mergeConfig({ components: { thinkingSteps: { enabled: true, mode: "tree", icon: "x" } } })
+				.components.thinkingSteps,
+		).toEqual({ enabled: true, mode: "steps", icon: "none" });
 		for (const mode of [undefined, "native", "Rail"]) {
 			expect(
 				mergeConfig({ components: { thinkingSteps: { enabled: "yes", mode } } }).components
 					.thinkingSteps,
-			).toEqual({ enabled: false, mode: "tree" });
+			).toEqual({ enabled: false, mode: "steps", icon: "none" });
 		}
 	});
 
@@ -643,12 +652,18 @@ describe("thinking-steps config", () => {
 				components: { thinkingSteps: { future: { keep: true } } },
 			},
 			(path) => {
+				saveThinkingStepsComponentPatch({ icon: "star" }, path);
 				const saved = saveThinkingStepsComponentPatch({ enabled: true, mode: "rail" }, path);
 				const raw = readRaw(path);
-				expect(saved.components.thinkingSteps).toEqual({ enabled: true, mode: "rail" });
+				expect(saved.components.thinkingSteps).toEqual({
+					enabled: true,
+					mode: "rail",
+					icon: "star",
+				});
 				expect(raw.components.thinkingSteps).toMatchObject({
 					enabled: true,
 					mode: "rail",
+					icon: "star",
 					future: { keep: true },
 				});
 				expect(raw.futureTop).toEqual({ keep: true });
@@ -662,7 +677,11 @@ describe("thinking-steps config", () => {
 			{ components: { thinkingSteps: { enabled: false, mode: "streaming-experimental" } } },
 			(path) => {
 				const saved = saveThinkingStepsComponentPatch({ enabled: true }, path);
-				expect(saved.components.thinkingSteps).toEqual({ enabled: true, mode: "streaming" });
+				expect(saved.components.thinkingSteps).toEqual({
+					enabled: true,
+					mode: "streaming",
+					icon: "none",
+				});
 				expect(readRaw(path).components.thinkingSteps).toMatchObject({
 					enabled: true,
 					mode: "streaming",

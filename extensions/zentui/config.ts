@@ -52,6 +52,8 @@ import type {
 	BuiltinToolName,
 	CustomToolDisplayConfig,
 	ToolDisplayConfig,
+	ToolKind,
+	ToolLook,
 } from "./tool-display/types.ts";
 import { DEFAULT_TURN_SUMMARY_FORMAT, normalizeTurnSummaryFormat } from "./turn-summary-format.ts";
 import { normalizeWorkingLineMessages } from "./working-line.ts";
@@ -76,7 +78,11 @@ export type WorkingLineSpinner =
 	| "pulse";
 export type WorkingLineTextAnimation = "classic" | "kitt" | "disabled";
 export type WorkingLinePlacement = "above" | "border";
-export type ThinkingStepsMode = "rail" | "tree" | "streaming";
+export const THINKING_STEPS_MODES = ["tail", "steps", "rail", "streaming"] as const;
+export type ThinkingStepsMode = (typeof THINKING_STEPS_MODES)[number];
+/** The mark before a thinking title. `edge` has none and starts where Pi's answers start. */
+export const THINKING_ICONS = ["none", "star", "dot", "edge"] as const;
+export type ThinkingIcon = (typeof THINKING_ICONS)[number];
 export type ComponentStyleOwner = "editor" | "userMessages" | "selectorBorders" | "footer";
 export type MinimalistPathDisplayMode = "compact" | "project" | "full";
 export type MinimalistContextFormat = "percent" | "percent-total";
@@ -333,6 +339,8 @@ export type WorkingLineComponentPatch = Partial<
 export type ThinkingStepsComponentConfig = {
 	enabled: boolean;
 	mode: ThinkingStepsMode;
+	/** Used by Calm tail, Steps and Rail. */
+	icon: ThinkingIcon;
 };
 
 export type ExtensionStatusVisibility = "show" | "hide";
@@ -351,20 +359,12 @@ export type ExtensionStatusComponentConfig = ExtensionStatusVisibilityConfig & {
 };
 
 export type ToolDisplayComponentPatch = Partial<
-	Omit<
-		ToolDisplayConfig,
-		"registerToolOverrides" | "builtinRendererOverrides" | "customToolOverrides"
-	>
+	Omit<ToolDisplayConfig, "looks" | "registerToolOverrides" | "customToolOverrides">
 > & {
+	/** Null removes the choice, so that kind follows the preset again. */
+	looks?: Partial<Record<ToolKind, ToolLook | null>>;
 	registerToolOverrides?: Partial<Record<BuiltinToolName, boolean>>;
-	builtinRendererOverrides?: Partial<Record<BuiltinToolName, boolean | null>>;
-	customToolOverrides?: Record<
-		string,
-		| (Partial<Omit<CustomToolDisplayConfig, "outputMode">> & {
-				outputMode?: CustomToolDisplayConfig["outputMode"] | null;
-		  })
-		| null
-	>;
+	customToolOverrides?: Record<string, Partial<CustomToolDisplayConfig> | null>;
 };
 
 export type ComponentsConfig = {
@@ -634,7 +634,7 @@ const defaultComponents: ComponentsConfig = {
 		colorSource: "terminal",
 		styles: { framed: {}, "framed-copy-friendly": {}, compact: {}, labeled: {} },
 	},
-	thinkingSteps: { enabled: false, mode: "tree" },
+	thinkingSteps: { enabled: false, mode: "steps", icon: "none" },
 	workingLine: {
 		enabled: true,
 		turnSummary: true,
@@ -1563,11 +1563,16 @@ function resolveComponents(config: ConfigRecord): ComponentsConfig {
 		thinkingSteps: {
 			enabled: parseBoolean(thinkingSteps.enabled, defaultComponents.thinkingSteps.enabled),
 			mode:
-				thinkingSteps.mode === "rail" || thinkingSteps.mode === "tree"
-					? thinkingSteps.mode
-					: thinkingSteps.mode === "streaming" || thinkingSteps.mode === "streaming-experimental"
-						? "streaming"
-						: defaultComponents.thinkingSteps.mode,
+				THINKING_STEPS_MODES.find((mode) => mode === thinkingSteps.mode) ??
+				// Names from earlier versions. Steps took the place of Tree.
+				(thinkingSteps.mode === "streaming-experimental"
+					? "streaming"
+					: thinkingSteps.mode === "tree"
+						? "steps"
+						: defaultComponents.thinkingSteps.mode),
+			icon:
+				THINKING_ICONS.find((icon) => icon === thinkingSteps.icon) ??
+				defaultComponents.thinkingSteps.icon,
 		},
 		workingLine: {
 			...(isRecord(workingLine.colors)
@@ -2264,41 +2269,37 @@ export function saveToolDisplayComponentPatch(
 		["toolDisplay"],
 		(components) => {
 			const current = components.toolDisplay;
-			const { registerToolOverrides, builtinRendererOverrides, customToolOverrides, ...ordinary } =
-				patch;
+			const { looks, registerToolOverrides, customToolOverrides, ...ordinary } = patch;
 			const next = {
 				...current,
 				...ordinary,
+				looks: { ...current.looks },
 				registerToolOverrides: { ...current.registerToolOverrides, ...registerToolOverrides },
-				builtinRendererOverrides: { ...current.builtinRendererOverrides },
 				customToolOverrides: { ...current.customToolOverrides },
 			};
-			for (const [name, value] of Object.entries(builtinRendererOverrides ?? {})) {
-				if (value === null) delete next.builtinRendererOverrides[name as BuiltinToolName];
-				else if (value !== undefined)
-					next.builtinRendererOverrides[name as BuiltinToolName] = value;
+			for (const [kind, look] of Object.entries(looks ?? {})) {
+				if (look === null) delete next.looks[kind as ToolKind];
+				else if (look !== undefined) next.looks[kind as ToolKind] = look;
 			}
 			for (const [name, value] of Object.entries(customToolOverrides ?? {})) {
 				if (value === null) delete next.customToolOverrides[name];
-				else {
-					const entry = { ...next.customToolOverrides[name], ...value };
-					if (entry.outputMode === null) delete entry.outputMode;
-					next.customToolOverrides[name] = entry as CustomToolDisplayConfig;
-				}
+				else
+					next.customToolOverrides[name] = {
+						...next.customToolOverrides[name],
+						...value,
+					} as CustomToolDisplayConfig;
 			}
 			components.toolDisplay = normalizeToolDisplayConfig(next);
 		},
 		path,
 		(record) => {
 			const owner = recordValue(recordValue(record.components).toolDisplay);
-			const builtin = recordValue(owner.builtinRendererOverrides);
 			const custom = recordValue(owner.customToolOverrides);
-			for (const [name, value] of Object.entries(patch.builtinRendererOverrides ?? {}))
-				if (value === null) delete builtin[name];
-			for (const [name, value] of Object.entries(patch.customToolOverrides ?? {})) {
+			const looks = recordValue(owner.looks);
+			for (const [kind, look] of Object.entries(patch.looks ?? {}))
+				if (look === null) delete looks[kind];
+			for (const [name, value] of Object.entries(patch.customToolOverrides ?? {}))
 				if (value === null) delete custom[name];
-				else if (value.outputMode === null) delete recordValue(custom[name]).outputMode;
-			}
 		},
 	);
 }
@@ -2313,6 +2314,7 @@ export function saveThinkingStepsComponentPatch(
 			const component = components.thinkingSteps;
 			if (patch.enabled !== undefined) component.enabled = patch.enabled;
 			if (patch.mode !== undefined) component.mode = patch.mode;
+			if (patch.icon !== undefined) component.icon = patch.icon;
 		},
 		path,
 	);

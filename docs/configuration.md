@@ -16,7 +16,7 @@ Disabled, native and unowned surfaces do not demand these probes on behalf of Ze
 
 ## Start with minimal overrides
 
-Do not copy the complete defaults into your file. Omitted fields keep defaults and source-aware inheritance. New installs enable Opencode Editor, Framed User messages, Zentui selector borders, Starship Footer, and Working line with Border placement; Thinking (Experimental) and Tool display are disabled. All presets inherit these Working-line defaults without overriding saved choices.
+Do not copy the complete defaults into your file. Omitted fields keep defaults and source-aware inheritance. New installs enable Opencode Editor, Framed User messages, Zentui selector borders, Starship Footer, and Working line with Border placement; Thinking and Tool display are disabled. All presets inherit these Working-line defaults without overriding saved choices.
 
 Change just one surface:
 
@@ -50,9 +50,9 @@ The interactive `/zentui` menu is split into eight component-oriented sections. 
 1. **Appearance** — component Preset; selector-border enablement, informational fixed style, and colors; icon mode.
 2. **Editor** — enablement, style, colors, Codex quota, model label, border behavior, viewport indicators, settings for the selected editor style, and a static synthetic preview.
 3. **User messages** — enablement, style, colors, and a static synthetic Markdown preview.
-4. **Thinking (Experimental)** — private Rail, Tree, or Streaming rendering; active Streaming can switch live to Rail or Tree, Rail and Tree can switch live between each other, and the private renderer may break after Pi updates.
+4. **Thinking** — Calm tail, Steps, Rail, or Streaming, and the mark before the title. Turning it on needs a restart; styles and icons change live. The private renderer may break after Pi updates.
 5. **Working line** — ownership, settled Turn summary, spinner and text speeds, optional spinner-color motion, text animation, color source, custom messages, Tool/Elapsed/Thinking time/Tokens/Token rate segments, and animated preview.
-6. **Tool display** — disabled by default; Native/Opencode/Balanced/Verbose presets, independent output modes, preview/collapse limits, diff layout, builtin eligibility, and explicit Override Bash renderer consent. Requires a supported public renderer API, not another package. See [Tool display](./tool-display.md).
+6. **Tool display** — disabled by default; the Cards, Blocks and Tidy presets, a look for each kind of tool, status icons, preview and collapse limits, and diff layout. Requires a supported public renderer API, not another package. See [Tool display](./tool-display.md).
 7. **Footer** — Native, Starship, or Hidden. Starship additionally exposes colors, Codex quota, model label, responsive layout, separator, context style, and path display.
    - **Segments →** — visibility toggles for non-Git Starship segments.
    - **Git →** — Starship Footer Git segment and probe controls, not Editor Git controls.
@@ -60,7 +60,7 @@ The interactive `/zentui` menu is split into eight component-oriented sections. 
 
 The two Footer child entries appear only with Starship selected. Child headings show their scope (for example, **Footer > Git**). The configured cancel key returns to Footer focused on the originating child entry; at the top level it still closes settings. `Tab` / `Shift+Tab` remain available on child pages to move to the next / previous top-level section relative to Footer. Visiting or backing out of a page does not save settings or change component ownership.
 
-Editor, User messages, Thinking (Experimental), and Working line retain independent configuration. Editor, User-message, and Thinking previews remain visible while their component is disabled. Only the Working-line preview owns an animation timer. Footer’s Starship-specific rows are shown only while Starship is selected; Extension statuses offers the same unprefixed placement/color rows in every Footer style. Native saves dormant Starship position/color preferences without changing Pi's layout. Footer Color overrides remain available for preconfiguration under every Footer style and say **Saved for Starship** when inactive. Native and Hidden hide the two child entries without changing their saved preferences. Other dormant choices explain their scope without rewriting values. Auto icons assume a Nerd Font without detecting one; ASCII replaces icons only, not all borders or UI glyphs.
+Editor, User messages, Thinking, and Working line retain independent configuration. Editor, User-message, and Thinking previews remain visible while their component is disabled. Only the Working-line preview owns an animation timer. Footer’s Starship-specific rows are shown only while Starship is selected; Extension statuses offers the same unprefixed placement/color rows in every Footer style. Native saves dormant Starship position/color preferences without changing Pi's layout. Footer Color overrides remain available for preconfiguration under every Footer style and say **Saved for Starship** when inactive. Native and Hidden hide the two child entries without changing their saved preferences. Other dormant choices explain their scope without rewriting values. Auto icons assume a Nerd Font without detecting one; ASCII replaces icons only, not all borders or UI glyphs.
 
 Free-form values such as custom formats, Opencode metadata formats, and previously unseen, unsaved extension keys remain JSON-only. Component raw colors are editable through each component’s **Color overrides** action, with explicit **Reset / inherit**. Editor and Starship Footer also offer **Individual custom value colors**, listing current publishers, valid alias targets, and saved publisher overrides. Working-line speed accepts validated custom milliseconds in `/zentui`.
 
@@ -248,7 +248,7 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 		},
 		"toolDisplay": {
 			"enabled": false,
-			"style": "opencode",
+			"style": "blocks",
 			"registerToolOverrides": {
 				"read": true,
 				"write": true,
@@ -258,27 +258,26 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 				"find": true,
 				"ls": true
 			},
-			"builtinRendererOverrides": {},
+			"looks": {},
 			"compatibleToolSources": {},
 			"customToolOverrides": {},
-			"readOutputMode": "hidden",
-			"searchOutputMode": "hidden",
-			"mcpOutputMode": "hidden",
-			"bashOutputMode": "opencode",
 			"bashSyntax": "semantic",
+			"statusIcons": "material",
+			"runningIcon": "icon",
 			"previewLines": 8,
 			"expandedPreviewMaxLines": 4000,
+			"bashCommandPreviewLines": 0,
 			"bashCollapsedLines": 10,
 			"diffViewMode": "auto",
 			"diffIndicatorMode": "bars",
 			"diffSplitMinWidth": 120,
 			"diffCollapsedLines": 24,
-			"diffWordWrap": true,
-			"showTruncationHints": false
+			"diffWordWrap": true
 		},
 		"thinkingSteps": {
 			"enabled": false,
-			"mode": "tree"
+			"mode": "steps",
+			"icon": "none"
 		},
 		"workingLine": {
 			"enabled": true,
@@ -447,10 +446,10 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 - `components.editor` owns Editor enablement, `opencode | opencode-copy-friendly | accent-rail | minimalist` style selection, color source, border mode, model label, viewport indicators, and all four style configurations.
 - Editor `modelLabel` uses `id` by default; `name` uses the display name with ID fallback. Footer has an independent `modelLabel` control.
 - `components.userMessages` owns User-message enablement, `framed | framed-copy-friendly | compact | labeled` style selection, and color source. Disabling it delegates byte-for-byte to Pi's native renderer.
-- `components.toolDisplay` independently owns opt-in tool-call/result rendering. `bashSyntax` (`semantic | pi`, default `semantic`) colors the Bash command row only; presets never change it. Disabled or `style: "native"` delegates unchanged. Unsupported hosts stay native; saved preferences remain dormant. Only this owner is persisted by its settings edits, and no pi-tool-display config is read or written. See [Tool display modes, ownership and limits](./tool-display.md).
-- `components.thinkingSteps` independently owns opt-in **Thinking (Experimental)** display. It defaults to `{ "enabled": false, "mode": "tree" }`; canonical modes are `rail | tree | streaming`. The former persisted `streaming-experimental` value is accepted only as a migration alias and is normalized to `streaming` on save.
-- All three modes decorate Pi's private host renderer and are tested on the minimum supported Pi and the newest one in the lockfile. Active Streaming can switch live to Rail or Tree, and Rail and Tree can switch live between each other. Entering Streaming from a structural mode, first enable, and re-enable after live disable require restart; live disable restores native thinking. Disabled mode changes only preconfigure.
-- `components.workingLine.enabled` is the sole Working-line ownership switch. Thinking (Experimental) never enables, configures, or owns the Working line and leaves the existing **Thinking time** option unchanged.
+- `components.toolDisplay` independently owns opt-in tool-call/result rendering. `bashSyntax` (`semantic | pi`, default `semantic`) colors commands only; presets never change it. `style` is `cards`, `blocks` (default) or `tidy`; `looks` changes one kind of tool, `statusIcons` sets the marks and `runningIcon` can animate the one for running calls. Styles from 0.36 (`opencode`, `balanced`, `verbose`, `native`) move over by themselves. Unsupported hosts stay native; saved preferences remain dormant. Only this owner is persisted by its settings edits, and no pi-tool-display config is read or written. See [Tool display](./tool-display.md).
+- `components.thinkingSteps` independently owns opt-in **Thinking** display. It defaults to `{ "enabled": false, "mode": "steps", "icon": "none" }`. Modes are `tail | steps | rail | streaming`; icons are `none | star | dot | edge`. The former `tree` is read as `steps` and the former `streaming-experimental` as `streaming`; both are saved under the new name.
+- All modes decorate Pi's private host renderer and are tested on the minimum supported Pi and the newest one in the lockfile. Styles and icons switch live. First enable and re-enable after a live disable require restart; live disable restores native thinking. Changes while disabled only preconfigure.
+- `components.workingLine.enabled` is the sole Working-line ownership switch. Thinking never enables, configures, or owns the Working line and leaves the existing **Thinking time** option unchanged.
 - `components.workingLine.placement` (`above | border`) selects a floating row or the Minimalist/Opencode top border (default). Accent Rail supports only Above. Disabled, native, unavailable, or unsafe/narrow editors and Pi versions without working-row visibility control fall back to Above without changing saved choices. Legacy `input` normalizes to `above`; the prompt remains available for typing.
 - `components.selectorBorders` owns selector-border enablement, fixed `zentui` style, and color source. Disable it for native Pi behavior.
 - `components.footer` owns `native | starship | hidden` style selection, color source, model label, and Starship options. Hidden hides its main segments, retaining only allowed extension statuses; an empty status line occupies no rows.
@@ -521,7 +520,7 @@ Use sparse `components.<owner>.colors` objects to change only one surface:
 
 Resolution is **component override → historical shared `colors` fallback → existing selected-source default**, both before and after explicit migration. Absent overrides preserve historical output. Shared colors remain optional live fallbacks indefinitely: changing a shared fallback can affect every owner that still inherits it. An override never changes another owner or its color source. There is no generated palette or resolved ANSI snapshot in these objects.
 
-Empty strings and whitespace-only strings mean deliberately **unstyled**, not missing. **Reset / inherit** deletes the local key; hand-deleting a key does the same. Unsupported values are ignored at runtime, while invalid and unknown future JSON keys remain preserved on disk. The settings editor validates supported style strings, distinguishes Escape from an empty submission, and offers role selection within one **Color overrides** action per component (selector borders use Appearance). Thinking (Experimental) and Tool display have no raw color object or control; Tool display uses Pi semantic theme colors.
+Empty strings and whitespace-only strings mean deliberately **unstyled**, not missing. **Reset / inherit** deletes the local key; hand-deleting a key does the same. Unsupported values are ignored at runtime, while invalid and unknown future JSON keys remain preserved on disk. The settings editor validates supported style strings, distinguishes Escape from an empty submission, and offers role selection within one **Color overrides** action per component (selector borders use Appearance). Thinking and Tool display have no raw color object or control; Tool display uses Pi semantic theme colors.
 
 | Owner              | Local keys                                                                                                                                                                                                                                                                               | Historical shared fallback                                                                                                                                                    |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -857,26 +856,36 @@ Missing, non-string, or empty values use `$model  $provider(  $thinking)(  $fast
 - Disabling styling delegates to Pi's native renderer; native is not a style ID.
 - Zentui intentionally provides no custom `plain` style.
 
-## Thinking (Experimental)
+## Thinking
 
-Rail, Tree, and Streaming share one private `AssistantMessageComponent` wrapper. The saved `{ enabled, mode }` value is read at session start before transcript restoration; disabled startup installs nothing. Once installed and healthy, active Streaming can switch live to Rail or Tree, and Rail and Tree can switch live between each other, without reinstalling the patch. Each supported transition rerenders tracked components once. Selecting Streaming from Rail or Tree saves Streaming but keeps the active structural mode unchanged and reports restart required; it never acquires input or timer resources live. Leaving Streaming releases those resources. If cleanup throws, a requested Rail or Tree mode still becomes active, while disable still restores native children; either successful change warns that Streaming is unavailable for the rest of the session. Entering Streaming from a structural mode, first enable, and re-enable after a live disable require restart, while mode changes when disabled only preconfigure. Shutdown restores native children, exact hidden-state ownership, and the predecessor descriptor. Startup acquisition or private constructor, layout, Markdown identity, parser, theme, rendering, width, or displacement failure uses native thinking. Private APIs may break after any Pi update.
-
-Rail parses each native contiguous thinking run and shows every label in that run. Tree shows the latest five in each run; neither aggregates across intervening text or tool blocks. Both follow Pi's thinking visibility. Labels come from headings, top-level list items, and blank-line-separated prose. Complete strict 7-bit CSI SGR styling is stripped before parsing; every other terminal control, unsafe or unstructured content, malformed or over-limit input, unterminated fences/math, and unsupported structure leave that complete run native. Fenced code, Mermaid, display math, and indented nested content remain opaque bodies.
-
-Each selected SGR-free label is rendered as Markdown by a fresh Pi `Markdown` with the host child's exact theme, default `thinkingText`/italic style, and transform options. Native emphasis, code, links, HTML, LaTeX, and custom theme/transform callbacks therefore remain authoritative. Host horizontal padding is applied externally. Each label is exactly one terminal row; Pi TUI's ANSI/OSC/grapheme-aware width utilities crop the first rendered row and reserve one cell for `…` only when required. Empty, image, non-text, impossible-width, or throwing output restores the whole native run. Connectors are separate from Markdown and call the current `theme.fg("accent", connector)` when building a layout, so custom themes directly control their appearance. Successful layouts are reused while width and connector-theme identity are unchanged; a width or theme identity change or invalidation refreshes them. Same-object theme mutations require invalidation. Visible forms are:
-
-```text
-│ Thinking       ┆ Thinking
-│ First          ├─ · Earlier
-│ Latest         └─ · Latest
-│ • Open         └─ • Open
+```json
+{ "components": { "thinkingSteps": { "enabled": true, "mode": "steps", "icon": "none" } } }
 ```
 
-Only an actually open thinking phase uses `•`; a text/tool transition or restored completion is settled. Rail and Tree preserve Pi's hidden state and native hidden label. The `/zentui` Mode action offers all three modes, but entering Streaming from Rail or Tree is saved for restart rather than applied live.
+| Mode               | While the model thinks                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------- |
+| `tail` (Calm tail) | The current heading, the time, and the last three rows of text.                                      |
+| `steps` (Steps)    | The headings as a tree, the last eight at most. Thinking without headings shows the last three rows. |
+| `rail` (Rail)      | Calm tail beside a `┃` rail with a moving light in the theme's `accent`.                             |
+| `streaming`        | Pi's own last five rows under `Thinking 7.1s`.                                                       |
 
-Streaming keeps the reviewed host-rendered behavior: while open it shows the latest five rendered terminal rows beneath `Thinking 7.1s`; completion folds under `Thought` or current-session `Thought for Ns`. Restored entries have no duration because Pi does not persist a reliable thinking-end timestamp. Only a session started in active Streaming owns its validated configured `app.thinking.toggle` binding and one-second timer. Ctrl+T expands/refolds native reasoning. Startup resource failures and private-shape/render failures use complete native thinking. A cleanup callback that throws while leaving Streaming is contained: Rail or Tree remains active, while Streaming becomes unavailable for that session. Component and timing tracking are bounded to 256; evicted entries are restored natively first.
+```text
+Calm tail                    Steps                              Rail
+  Checking the config · 7s     Thinking · 7s · 3 steps          ┃ Checking the config · 7s
+  the last three rows          ├─ Reading the request           ┃ the last three rows
+  of what the model            ├─ Finding the setting           ┃ of what the model
+  is thinking                  └─ Checking the config           ┃ is thinking
+```
 
-The all-mode private matrix covers the minimum supported Pi and the newest one in the lockfile under dark, light, and current themes, narrow/wide widths and resize; both versions also have fullscreen live-transition PTY coverage. Thinking (Experimental) never owns or writes the Working line, including its unchanged **Thinking time** option, and does not own Footer, Editor, widgets, statuses, or model behavior.
+Calm tail and Rail keep one height, so nothing below them moves. When a stretch of thinking ends it folds to one row, such as `Thought for 12s · Checking the config`. Pi's own thinking key (`app.thinking.toggle`, Ctrl+T by default) opens and folds every stretch; a click opens or folds one in Calm tail, Steps and Rail. Opened thinking shows all of its text, laid out by Pi's Markdown. Text or a tool call between two stretches keeps them apart. With Pi's **Hide thinking** on, only the title row shows until you open it. Reopened sessions show no time, because Pi does not save when thinking ended.
+
+Headings are lines such as `**Title**` or `# Title`. Outside code blocks, the last line waits until it is clear whether it is a heading.
+
+`icon` is the mark before the title in Calm tail, Steps and Rail: `none`, `star` (`✻`), `dot` (`•`), or `edge`, which has no mark and starts in the column of Pi's answers. With a mark, Rail puts the title above the rail.
+
+The saved value is read at session start, before the transcript is restored; a disabled start installs nothing. Turning the component on needs a restart. After that, styles and icons change live and repaint what is on screen. Every style uses the thinking key and one timer; turning the component off, or ending the session, releases both and restores Pi's own renderer. If Zentui cannot start, or Pi's private layout changes, native thinking shows. If a drawing fails, that stretch shows Pi's own rows. At most 256 messages are tracked; older ones return to native first.
+
+The private matrix covers the minimum supported Pi and the newest one in the lockfile under dark, light and current themes, narrow and wide screens, and resizing, with live switches in inline and fullscreen mode. Private APIs may break after any Pi update. Thinking never owns or writes the Working line, including its **Thinking time** option, and does not own Footer, Editor, widgets, statuses, or model behavior.
 
 ## Individual custom value colors
 

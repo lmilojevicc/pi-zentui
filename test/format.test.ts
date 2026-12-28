@@ -64,7 +64,7 @@ function makeMessageUsageEntry(role: string, usage: TestUsage | undefined) {
 }
 
 function makeSummaryUsageEntry(
-	type: "compaction" | "branch_summary",
+	type: "compaction" | "branch_summary" | "usage",
 	usage: TestUsage | undefined,
 ) {
 	return { type, usage };
@@ -174,6 +174,18 @@ describe("usage formatting", () => {
 		expect(totals.cacheWrite).toBe(500);
 		expect(totals.latestCacheHitRate).toBe(30);
 		expect(buildTokenLabel(totals, cacheHitIcon)).toBe("↑300 ↓30 󰆼 30.0%");
+	});
+
+	it("counts usage that extensions record with pi.appendUsage()", () => {
+		const totals = getUsageTotals(
+			makeSessionContext([
+				makeMessageUsageEntry("assistant", makeUsage(10, 2, 1, 30, 10)),
+				makeSummaryUsageEntry("usage", makeUsage(90, 8, 5)),
+			]) as never,
+		);
+		expect(totals).toMatchObject({ input: 100, output: 10, cost: 6 });
+		// The hit rate describes the latest reply, so recorded usage leaves it alone.
+		expect(totals.latestCacheHitRate).toBe(60);
 	});
 
 	it("aggregates assistant, tool-result LLM, compaction, and branch-summary usage", () => {

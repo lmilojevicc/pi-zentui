@@ -6,10 +6,10 @@ export type ThinkingStatusState = Readonly<{
 	restartRequired: boolean;
 	/** Whole private renderer capability, independent of mode-specific resources. */
 	rendererAvailable?: boolean;
-	/** Streaming input/timer capability for this session. */
-	streamingAvailable?: boolean;
+	/** Toggle key and clock capability for this session. */
+	toggleAvailable?: boolean;
 	/** Irreversible session-local acquisition/callback poison. */
-	streamingPoisoned?: boolean;
+	togglePoisoned?: boolean;
 	/** Legacy whole-renderer capability accepted by settings adapters. */
 	available?: boolean;
 	reason?: string;
@@ -19,8 +19,8 @@ export type ThinkingStatusLabels = Readonly<{
 	saved: ThinkingStepsMode | "disabled";
 	active: ThinkingStepsMode | "native";
 	rendererUnavailable: boolean;
-	streamingUnavailable: boolean;
-	streamingPoisoned: boolean;
+	toggleUnavailable: boolean;
+	togglePoisoned: boolean;
 	restartRequired: boolean;
 	reason?: string;
 }>;
@@ -31,7 +31,7 @@ function cleanReason(value: string | undefined): string | undefined {
 		.replace(/^restart pi to apply(?: saved thinking changes)?[.!]?$/i, "")
 		.replace(/^[\s;,.·]+|[\s;,.·]+$/g, "")
 		.trim();
-	if (!reason || /^(?:renderer|streaming) unavailable$/i.test(reason)) return undefined;
+	if (!reason || /^(?:renderer|toggle key) unavailable$/i.test(reason)) return undefined;
 	return reason;
 }
 
@@ -46,23 +46,29 @@ export function thinkingStatusLabels(
 		saved: config.enabled ? config.mode : "disabled",
 		active: state.active && state.activeMode ? state.activeMode : "native",
 		rendererUnavailable: !rendererAvailable,
-		streamingUnavailable: state.streamingAvailable === false || state.streamingPoisoned === true,
-		streamingPoisoned: state.streamingPoisoned === true,
+		toggleUnavailable: state.toggleAvailable === false || state.togglePoisoned === true,
+		togglePoisoned: state.togglePoisoned === true,
 		restartRequired: state.restartRequired,
 		...(reason ? { reason } : {}),
 	};
 }
 
-const modeLabel = (mode: ThinkingStepsMode | "disabled" | "native"): string =>
-	`${mode.charAt(0).toUpperCase()}${mode.slice(1)}`;
+export const thinkingModeLabels: Record<ThinkingStepsMode | "disabled" | "native", string> = {
+	tail: "Calm tail",
+	steps: "Steps",
+	rail: "Rail",
+	streaming: "Streaming",
+	disabled: "Disabled",
+	native: "Native",
+};
 
 /** Formats the canonical complete status line used by settings, previews, and apply failures. */
 export function formatThinkingStatus(facts: ThinkingStatusLabels): string {
 	return [
-		`Saved: ${modeLabel(facts.saved)}`,
-		`Active: ${modeLabel(facts.active)}`,
+		`Saved: ${thinkingModeLabels[facts.saved]}`,
+		`Active: ${thinkingModeLabels[facts.active]}`,
 		...(facts.rendererUnavailable ? ["Renderer unavailable"] : []),
-		...(facts.streamingUnavailable ? ["Streaming unavailable"] : []),
+		...(facts.toggleUnavailable ? ["Toggle key unavailable"] : []),
 		...(facts.restartRequired ? ["restart required"] : []),
 		...(facts.reason ? [facts.reason] : []),
 	].join(" · ");

@@ -44,7 +44,7 @@ import zentui from "../extensions/zentui/index";
 import { createToolDisplayController } from "../extensions/zentui/tool-display/controller";
 import { PendingPreimages } from "../extensions/zentui/tool-display/pending";
 import { normalizeToolDisplayConfig } from "../extensions/zentui/tool-display/presets";
-import type { ToolDisplayRenderContext } from "../extensions/zentui/tool-display/renderers";
+import type { ToolDisplayRenderContext } from "../extensions/zentui/tool-display/changes";
 import { toolRenderContextDefaults } from "./tool-display-context-fixture.js";
 
 const agent = join(isolated.root, "agent");
@@ -67,6 +67,16 @@ const result = {
 	details: undefined,
 };
 const options = { expanded: false, isPartial: false };
+/** A finished call, as one text. The call draws its own result. */
+function paintedText(
+	renderer: ToolRenderers,
+	value: unknown = result,
+	context = { ...row(), isPartial: false },
+): string {
+	const call = required(renderer.renderCall)(context.args as never, theme, context);
+	required(renderer.renderResult)(value as never, options, theme, context);
+	return stripVTControlCharacters(call.render(80).join("\n"));
+}
 function row(id = "id", args: unknown = { path: "short.txt" }): ToolDisplayRenderContext {
 	return {
 		...toolRenderContextDefaults,
@@ -212,7 +222,7 @@ describe("tool-display lifecycle integration", () => {
 			const h = runtime();
 			await h.emit("session_start");
 			expect(h.resolve("read")).toBe(nativeRead);
-			required(h.deps.setToolDisplayComponent)({ readOutputMode: "preview" }, h.ctx);
+			required(h.deps.setToolDisplayComponent)({ previewLines: 12 }, h.ctx);
 			expect(required(h.deps.getToolDisplayStatus)().active).toBe(false);
 			required(h.deps.setToolDisplayComponent)({ enabled: true }, h.ctx);
 			expect(h.resolve("read")).not.toBe(nativeRead);
@@ -228,24 +238,20 @@ describe("tool-display lifecycle integration", () => {
 	it("enable -> hand edit -> disable applies on each intended reload with one neutral resolver per runtime", async () => {
 		let old: ToolRenderers | undefined;
 		for (const config of [
-			{ enabled: true, style: "balanced" },
-			{ enabled: true, style: "verbose" },
-			{ enabled: false, style: "verbose" },
+			{ enabled: true, style: "blocks" },
+			{ enabled: true, style: "cards" },
+			{ enabled: false, style: "cards" },
 		]) {
 			save(config);
 			const h = runtime();
 			await h.emit("session_start");
 			const renderer = h.resolve("read");
-			const lines = renderer
-				?.renderResult?.(result, options, theme, row())
-				.render(80)
-				.map((line) => line.trimEnd());
 			if (!config.enabled) expect(renderer).toBe(nativeRead);
 			else
-				expect(lines).toEqual(
-					config.style === "balanced"
-						? ["↳ loaded 3 lines • Ctrl+O to expand"]
-						: ["one", "two", "three"],
+				expect(paintedText(required(renderer))).toMatch(
+					config.style === "blocks"
+						? /^┃ Read short.txt · 3 lines$/
+						: /^╶─ (?:✓|\u{f0e1e}) read short.txt ─+ 3 lines ─╴$/u,
 				);
 			expect(h.chain).toHaveLength(2);
 			await h.emit("session_start");
@@ -257,22 +263,20 @@ describe("tool-display lifecycle integration", () => {
 		expect(old).toBe(nativeRead);
 	});
 	it.each(["before", "after"])(
-		"preserves foreign rendering/definitions, late/resumed tools and metadata in %s load order",
+		"leaves other extensions' tools alone, late and resumed ones too, when they load %s Zentui",
 		async (order) => {
 			save({
 				enabled: true,
-				customToolOverrides: { mcp__demo__echo: { enabled: true, kind: "mcp" } },
+				customToolOverrides: { deploy: { enabled: true } },
 			});
 			const h = runtime({ order });
 			await h.emit("session_start");
 			h.foreign();
-			expect(h.resolve("read")).toBe(foreign);
-			required(h.deps.setToolDisplayComponent)({ builtinRendererOverrides: { read: true } }, h.ctx);
+			// Pi asks this extension's renderer first, so it wins.
 			if (order === "before") expect(h.resolve("read")).toBe(foreign);
 			h.foreignDefinition();
 			expect(h.resolve("read")).toBe(foreign);
-			const resumed = h.resolve("mcp__demo__echo");
-			expect(resumed?.renderCall).toBeTypeOf("function");
+			expect(h.resolve("deploy")?.renderShell).toBe("self");
 			const original = {
 				...foreign,
 				execute: vi.fn(),
@@ -280,27 +284,17 @@ describe("tool-display lifecycle integration", () => {
 				promptSnippet: "keep",
 				promptGuidelines: ["keep"],
 			};
-			h.tools.set("mcp__demo__echo", original);
-			expect(h.resolve("mcp__demo__echo")).toBe(original);
+			h.tools.set("deploy", original);
+			expect(h.resolve("deploy")).toBe(original);
 			required(h.deps.setToolDisplayComponent)(
-				{
-					customToolOverrides: { mcp__demo__echo: { overrideExistingRenderers: true } },
-					mcpOutputMode: "summary",
-				},
+				{ customToolOverrides: { deploy: { overrideExistingRenderers: true } } },
 				h.ctx,
 			);
-			expect(
-				h
-					.resolve("mcp__demo__echo")
-					?.renderResult?.(result, options, theme, row("late"))
-					.render(80)
-					.map((line) => line.trimEnd()),
-			).toEqual(["• Ctrl+O to expand"]);
-			expect(h.resolve("unlisted")).toBeUndefined();
+			expect(paintedText(required(h.resolve("deploy")))).toContain("deploy");
 			expect(original.execute).not.toHaveBeenCalled();
 			expect(original.promptSnippet).toBe("keep");
 			await h.emit("session_shutdown", { reason: "reload" });
-			expect(h.resolve("mcp__demo__echo")).toBe(original);
+			expect(h.resolve("deploy")).toBe(original);
 		},
 	);
 	it.each([
@@ -333,7 +327,7 @@ describe("tool-display lifecycle integration", () => {
 	});
 	it("leaves Thinking/User messages untouched and handles narrow/streaming/error/old history", async () => {
 		const descriptor = Object.getOwnPropertyDescriptor(UserMessageComponent.prototype, "render");
-		save({ enabled: true, style: "verbose" });
+		save({ enabled: true, style: "cards" });
 		const h = runtime();
 		await h.emit("session_start");
 		const before = JSON.parse(readFileSync(configPath, "utf8")).components;
@@ -346,25 +340,17 @@ describe("tool-display lifecycle integration", () => {
 		);
 		const renderer = required(h.resolve("read"));
 		for (const width of [1, 7, 17, 40, 160]) {
-			const lines = required(renderer.renderResult)(
-				result,
-				{ ...options, isPartial: true },
-				theme,
-				row(),
-			).render(width);
-			expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
+			const context = { ...row(), isPartial: true };
+			const call = required(renderer.renderCall)(context.args as never, theme, context);
+			required(renderer.renderResult)(result, { ...options, isPartial: true }, theme, context);
+			expect(call.render(width).every((line) => visibleWidth(line) <= width)).toBe(true);
 		}
-		const errorRow = { ...row("error"), isError: true };
 		expect(
-			required(renderer.renderResult)(
+			paintedText(
+				renderer,
 				{ content: [{ type: "text", text: "harmless failure" }], details: undefined },
-				options,
-				theme,
-				errorRow,
-			)
-				.render(80)
-				.map((line) => line.trimEnd())
-				.join("\n"),
+				{ ...row("error"), isPartial: false, isError: true },
+			),
 		).toContain("harmless failure");
 		const history = required(required(h.resolve("write")).renderCall)(
 			{ path: "short.txt", content: "new\n" },
@@ -499,7 +485,7 @@ describe("tool-display lifecycle integration", () => {
 				],
 			},
 			() => normalizeToolDisplayConfig({ enabled: true }),
-			{ nativeRenderers: { write: nativeWrite }, pending },
+			{ pending },
 		);
 		const context = row("path-mismatch", { path: "short.txt", content: "new\n" });
 		const renderer = required(controller.resolver("write", () => nativeWrite));
@@ -560,7 +546,6 @@ describe("tool-display lifecycle integration", () => {
 describe("same-row pending ownership proof", () => {
 	it.each([
 		"fresh",
-		"foreign",
 		"disabled",
 		"per-tool",
 		"released",
@@ -570,7 +555,6 @@ describe("same-row pending ownership proof", () => {
 		"wrong-cwd",
 	])("does not collect for %s events", (reason) => {
 		let config = normalizeToolDisplayConfig({ enabled: true });
-		let next = nativeWrite;
 		const pending = new PendingPreimages();
 		const observe = vi.spyOn(pending, "observe");
 		const controller = createToolDisplayController(
@@ -580,12 +564,11 @@ describe("same-row pending ownership proof", () => {
 				],
 			},
 			() => config,
-			{ nativeRenderers: { write: nativeWrite }, pending },
+			{ pending },
 		);
 		const context = row("proof");
-		const renderer = required(controller.resolver("write", () => next));
+		const renderer = required(controller.resolver("write", () => nativeWrite));
 		if (reason !== "fresh") required(renderer.renderCall)(context.args, theme, context);
-		if (reason === "foreign") next = foreign;
 		if (reason === "disabled") config = normalizeToolDisplayConfig({ enabled: false });
 		if (reason === "per-tool")
 			config = normalizeToolDisplayConfig({
@@ -625,7 +608,7 @@ describe("same-row pending ownership proof", () => {
 					],
 				},
 				() => normalizeToolDisplayConfig({ enabled: true }),
-				{ nativeRenderers: { write: nativeWrite }, pending },
+				{ pending },
 			);
 			for (let i = 0; i < 32; i++)
 				required(required(controller.resolver("write", () => nativeWrite)).renderCall)(
@@ -653,7 +636,7 @@ describe("same-row pending ownership proof", () => {
 	});
 
 	it("repaints an already painted row after a live tool display setting change", async () => {
-		save({ enabled: true, readOutputMode: "summary" });
+		save({ enabled: true, style: "blocks" });
 		const h = runtime();
 		await h.emit("session_start");
 		try {
@@ -673,10 +656,10 @@ describe("same-row pending ownership proof", () => {
 				isError: false,
 			});
 			const painted = stripVTControlCharacters(component.render(100).join("\n"));
-			expect(painted).not.toContain("alpha line");
-			required(h.deps.setToolDisplayComponent)({ readOutputMode: "preview" }, h.ctx);
+			expect(painted).toContain("┃ Read sample.ts");
+			required(h.deps.setToolDisplayComponent)({ style: "cards" }, h.ctx);
 			const repainted = stripVTControlCharacters(component.render(100).join("\n"));
-			expect(repainted).toContain("alpha line");
+			expect(repainted).toMatch(/╶─ . read sample.ts/u);
 		} finally {
 			await h.emit("session_shutdown", { reason: "quit" });
 		}

@@ -32,7 +32,10 @@ afterEach(() => vi.restoreAllMocks());
 describe("resolveFooterTelemetry", () => {
 	it("uses the public OAuth and settings capabilities", () => {
 		const settingsManager = settingsCapability({ enabled: true });
-		const modelRegistry = { isUsingOAuth: vi.fn(() => true) };
+		const modelRegistry = {
+			isUsingOAuth: vi.fn(() => true),
+			getProvider: () => ({ auth: { oauth: { isSubscription: true } } }),
+		};
 		const ctx = makeContext({ modelRegistry, isProjectTrusted: () => false });
 
 		expect(resolveFooterTelemetry(ctx, { settingsManager })).toEqual({
@@ -57,6 +60,18 @@ describe("resolveFooterTelemetry", () => {
 		).toMatchObject({ subscription: true, autoCompaction: false });
 		expect(isUsingOAuth).not.toHaveBeenCalled();
 	});
+
+	it.each([undefined, { auth: {} }, { auth: { oauth: { name: "OpenRouter" } } }])(
+		"does not call a sign-in without a subscription one (%j)",
+		(provider) => {
+			const modelRegistry = { isUsingOAuth: () => true, getProvider: () => provider };
+			expect(
+				resolveFooterTelemetry(makeContext({ modelRegistry }), {
+					settingsManager: settingsCapability({ enabled: false }),
+				}).subscription,
+			).toBe(false);
+		},
+	);
 
 	it("returns explicit false values when supported telemetry is disabled", () => {
 		expect(

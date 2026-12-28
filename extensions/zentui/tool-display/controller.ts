@@ -1,29 +1,15 @@
-import { type Component, truncateToWidth } from "@earendil-works/pi-tui";
-import { createBashProgress } from "./bash-display.ts";
+import type { ChangeResources } from "./changes.ts";
 import type { ToolRendererResolver, ToolRenderers } from "./host-contract.ts";
-import { record } from "./presets.ts";
-import {
-	createToolDisplayRenderers,
-	hasSupportedContent,
-	type RendererResources,
-} from "./renderers.ts";
-import { MAX_PRESENTATION_SOURCE_BYTES } from "./source-bounds.ts";
-import { type BuiltinToolName, isBuiltinToolName, type ToolDisplayConfig } from "./types.ts";
-
-/** Modern Pi catches callback failures and invokes its own generic slot fallback.
- * This signal must never escape from Component.render or be used on unsupported hosts.
- */
-class NativeToolDisplayFallback extends Error {
-	constructor() {
-		super("Use host-native tool rendering");
-	}
-}
+import { toolKind } from "./looks/facts.ts";
+import { createLookRenderers, RunningClock } from "./looks/renderers.ts";
+import { ScriptDiffs } from "./looks/script-diffs.ts";
+import { lookForKind, record } from "./presets.ts";
+import { isBuiltinToolName, type ToolDisplayConfig } from "./types.ts";
 
 export interface ToolDisplayRendererAPI {
 	registerToolRenderer?: (resolver: ToolRendererResolver) => void;
 	getAllTools?: () => readonly {
 		name: string;
-		namespace?: { name: string };
 		sourceInfo?: { source?: string; path?: string };
 	}[];
 }
@@ -31,66 +17,10 @@ export interface ToolDisplayStatus {
 	available: boolean;
 	active: boolean;
 	reason?: string;
-	/** Ambiguous native Bash functions require explicit rendering-only consent. */
-	bashRequiresOverride: boolean;
 }
-export interface ToolDisplayControllerOptions extends RendererResources {
-	/** Identities from public create*ToolDefinition factories on the actual host. No private imports. */
-	nativeRenderers: Partial<Record<BuiltinToolName, ToolRenderers>>;
-}
-// Strings remain immutable references. Comparisons inspect at most the displayed
-// source budget, never clone/hash an unbounded result on every paint.
-class ResultTextValue {
-	constructor(readonly value: string) {}
-}
-function sameResultText(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	const limit = Math.min(a.length, MAX_PRESENTATION_SOURCE_BYTES);
-	if (a.length <= limit) return Object.is(a, b);
-	for (let i = 0; i < limit; i++) if (a.charCodeAt(i) !== b.charCodeAt(i)) return false;
-	return true;
-}
-function resultValues(result: unknown): readonly unknown[] {
-	const data = record(result);
-	const values: unknown[] = [];
-	const content = Array.isArray(data.content) ? data.content : [];
-	values.push(content.length);
-	for (let i = 0; i < Math.min(content.length, 256); i++) {
-		const block = record(content[i]);
-		values.push(
-			block.type,
-			typeof block.text === "string" ? new ResultTextValue(block.text) : block.text,
-			block.mimeType,
-			typeof block.data === "string" ? new ResultTextValue(block.data) : block.data,
-		);
-	}
-	const details = record(data.details);
-	const truncation = record(details.truncation);
-	values.push(
-		typeof details.diff === "string" ? new ResultTextValue(details.diff) : details.diff,
-		typeof details.fullOutputPath === "string"
-			? new ResultTextValue(details.fullOutputPath)
-			: details.fullOutputPath,
-		truncation.truncated,
-		truncation.truncatedBy,
-		truncation.totalLines,
-		truncation.outputLines,
-		typeof truncation.fullOutputPath === "string"
-			? new ResultTextValue(truncation.fullOutputPath)
-			: truncation.fullOutputPath,
-	);
-	return values;
-}
-function rendererIdentityMatches(
-	actual: ToolRenderers,
-	native: ToolRenderers | undefined,
-): boolean {
-	return (
-		!!native &&
-		actual.renderCall === native.renderCall &&
-		actual.renderResult === native.renderResult &&
-		actual.renderShell === native.renderShell
-	);
+export interface ToolDisplayControllerOptions extends ChangeResources {
+	/** Whether Zentui's icon mode allows Nerd Font icons. */
+	nerdIcons?(): boolean;
 }
 /**
  * Whether a tool's source path is one of the listed compatible sources: the exact path,
@@ -114,17 +44,6 @@ export function createToolDisplayController(
 	getConfig: () => ToolDisplayConfig,
 	options: ToolDisplayControllerOptions,
 ) {
-	const progress =
-		options.progress ??
-		createBashProgress(undefined, {
-			getMode: () => {
-				try {
-					return getConfig().bashSyntax;
-				} catch {
-					return "semantic";
-				}
-			},
-		});
 	let installed = false;
 	let disposed = false;
 	let failure: string | undefined;
@@ -137,358 +56,113 @@ export function createToolDisplayController(
 	const clearPending = () => {
 		pendingRows.clear();
 		options.pending?.clear();
+		clock.clear();
 	};
 	const enabled = () => {
 		try {
-			return !disposed && !failure && getConfig().enabled && getConfig().style !== "native";
+			return !disposed && !failure && getConfig().enabled;
 		} catch {
 			return false;
 		}
 	};
-	const canOwn = (name: string, previous: ToolRenderers | undefined): boolean => {
-		if (!enabled()) return false;
+	const clock = new RunningClock();
+	const scriptDiffs = new ScriptDiffs();
+	/**
+	 * The look that draws this call, or undefined to leave it alone. Switching Tool display on is
+	 * the consent to redraw Pi's own tools, Bash and MCP included. A tool that brings its own
+	 * drawing keeps it unless the user lists that tool by name.
+	 */
+	const lookFor = (name: string, previous: ToolRenderers | undefined) => {
+		if (!enabled()) return undefined;
 		const config = getConfig();
-		if (isBuiltinToolName(name)) {
-			if (!config.registerToolOverrides[name]) return false;
-			let source: { source?: string; path?: string } | undefined;
-			try {
-				source = api.getAllTools?.().find((tool) => tool.name === name)?.sourceInfo;
-			} catch {
-				return false;
-			}
-			// An extension the user listed as keeping the builtin's contract is rendered like
-			// it; listing it is the consent to replace that tool's own renderer.
-			if (compatibleSource(source?.path, config.compatibleToolSources[name])) return true;
-			if (source?.source !== "builtin" || source.path !== `builtin:${name}`) return false;
-			return (
-				!previous ||
-				rendererIdentityMatches(previous, options.nativeRenderers[name]) ||
-				config.builtinRendererOverrides[name] === true
-			);
+		const kind = toolKind(name);
+		const look = lookForKind(config, kind);
+		if (look === "pi") return undefined;
+		let source: { source?: string; path?: string } | undefined;
+		try {
+			source = api.getAllTools?.().find((tool) => tool.name === name)?.sourceInfo;
+		} catch {
+			return undefined;
 		}
-		const custom = Object.hasOwn(config.customToolOverrides, name)
+		if (isBuiltinToolName(name)) {
+			if (!config.registerToolOverrides[name]) return undefined;
+			const native = source?.source === "builtin" && source.path === `builtin:${name}`;
+			return native || compatibleSource(source?.path, config.compatibleToolSources[name])
+				? look
+				: undefined;
+		}
+		const hasOwnDrawing = !!(previous?.renderCall || previous?.renderResult);
+		const listed = Object.hasOwn(config.customToolOverrides, name)
 			? config.customToolOverrides[name]
 			: undefined;
-		return (
-			custom?.enabled === true &&
-			((!previous?.renderCall && !previous?.renderResult && !previous?.renderShell) ||
-				custom.overrideExistingRenderers === true)
-		);
+		if (listed) {
+			if (!listed.enabled) return undefined;
+			if (listed.overrideExistingRenderers || !hasOwnDrawing) return look;
+		}
+		// A call in an old session may have no tool behind it any more.
+		if (kind === "codemode" || kind === "mcp")
+			return !source || source.path === `builtin:${kind}` ? look : undefined;
+		return hasOwnDrawing ? undefined : look;
+	};
+	const prove = (
+		name: string,
+		args: unknown,
+		context: Parameters<NonNullable<ToolRenderers["renderCall"]>>[2],
+		current: () => boolean,
+	): void => {
+		if (name !== "write" && name !== "edit") return;
+		try {
+			const path = record(args).path;
+			// Streamed JSON may expose only a prefix of the eventual path. Do not
+			// authorize a preimage until this same row reports completed arguments.
+			if (
+				current() &&
+				!context.executionStarted &&
+				context.argsComplete &&
+				typeof path === "string" &&
+				path.length > 0
+			) {
+				pendingRows.set(context.toolCallId, {
+					name,
+					path,
+					cwd: context.cwd,
+					current,
+					time: Date.now(),
+				});
+				for (const [id, proof] of pendingRows)
+					if (pendingRows.size > 16 || Date.now() - proof.time >= 60_000) pendingRows.delete(id);
+			} else pendingRows.delete(context.toolCallId);
+		} catch {
+			pendingRows.delete(context.toolCallId);
+		}
 	};
 	const resolver: ToolRendererResolver = (name, next) => {
 		const previous = next();
-		if (!canOwn(name, previous)) return previous;
-		interface Slot {
-			keyFor: () => readonly unknown[];
-			build: () => Component | undefined;
-			key: readonly unknown[];
-			inner: Component;
-			wrapper: Component;
-			dirty: boolean;
-			config: unknown;
-		}
-		interface Row {
-			ownedCall?: Slot;
-			ownedResult?: Slot;
-			released: boolean;
-			delegated: boolean;
-			predecessor?: ToolRenderers;
-			call?: Component;
-			result?: Component;
-		}
-		const rows = new WeakMap<object, Row>();
-		const ownedComponents = new WeakSet<Component>();
-		const rowKey = (state: unknown): object | undefined =>
-			state !== null && typeof state === "object" ? state : undefined;
-		const rowFor = (state: unknown): Row | undefined => {
-			const key = rowKey(state);
-			if (!key) return undefined;
-			let row = rows.get(key);
-			if (!row) {
-				row = { released: false, delegated: false };
-				rows.set(key, row);
-			}
-			return row;
-		};
-		const namespaceName = (): string | undefined => {
-			try {
-				return api.getAllTools?.().find((tool) => tool.name === name)?.namespace?.name;
-			} catch {
-				return undefined;
-			}
-		};
-		const own = () =>
-			createToolDisplayRenderers(
-				name,
-				getConfig,
-				{ ...options, progress, mcpNamespaceName: namespaceName() },
-				isBuiltinToolName(name) ? undefined : getConfig().customToolOverrides[name],
-			);
-		const sameKey = (a: readonly unknown[], b: readonly unknown[]) =>
-			a.length === b.length &&
-			a.every((value, index) =>
-				value instanceof ResultTextValue && b[index] instanceof ResultTextValue
-					? sameResultText(value.value, (b[index] as ResultTextValue).value)
-					: Object.is(value, b[index]),
-			);
-		const keyFor = (
-			theme: unknown,
-			context: Parameters<NonNullable<ToolRenderers["renderCall"]>>[2],
-			result?: unknown,
-			options?: { expanded: boolean; isPartial: boolean },
-		): readonly unknown[] => {
-			const config = getConfig();
-			const custom = config.customToolOverrides[name];
-			const args = record(context.args);
-			const data = record(result);
-			const snapshot = JSON.stringify([
-				config.enabled,
-				config.style,
-				config.readOutputMode,
-				config.searchOutputMode,
-				config.mcpOutputMode,
-				config.bashOutputMode,
-				config.bashSyntax,
-				config.bashCommandPreviewLines,
-				config.previewLines,
-				config.expandedPreviewMaxLines,
-				config.bashCollapsedLines,
-				config.diffViewMode,
-				config.diffIndicatorMode,
-				config.diffSplitMinWidth,
-				config.diffCollapsedLines,
-				config.diffWordWrap,
-				config.showTruncationHints,
-				custom?.enabled,
-				custom?.kind,
-				custom?.outputMode,
-				custom?.overrideExistingRenderers,
-			]);
-			const colors = record(theme).colors;
-			const pending = name === "write" || name === "edit" ? optionsPending(context) : undefined;
-			return [
-				snapshot,
-				theme,
-				colors,
-				context.args,
-				args.path,
-				args.file_path,
-				args.content,
-				args.oldText,
-				args.newText,
-				args.edits,
-				args.lines,
-				args.command,
-				args.pattern,
-				args.glob,
-				args.limit,
-				args.offset,
-				args.tool,
-				args.server,
-				args.search,
-				args.describe,
-				args.connect,
-				Object.keys(args).length,
-				data.content,
-				data.details,
-				...resultValues(result),
-				options?.expanded,
-				options?.isPartial,
-				context.executionStarted,
-				context.argsComplete,
-				context.isPartial,
-				context.expanded,
-				context.isError,
-				context.showImages,
-				pending,
-				namespaceName(),
-			];
-		};
-		const optionsPending = (context: Parameters<NonNullable<ToolRenderers["renderCall"]>>[2]) =>
-			options.pending?.get(context.toolCallId, name as "write" | "edit", context.args, context.cwd);
-		const component = (
-			row: Row,
-			slotName: "ownedCall" | "ownedResult",
-			key: () => readonly unknown[],
-			build: () => Component | undefined,
-			refreshOnCallback = false,
-		): Component | undefined => {
-			const currentKey = key();
-			const existing = row[slotName];
-			if (existing) {
-				existing.keyFor = key;
-				existing.build = build;
-			}
-			if (existing && !refreshOnCallback && !existing.dirty && sameKey(existing.key, currentKey))
-				return existing.wrapper;
-			const initial = build();
-			if (!initial) return undefined;
-			if (existing) {
-				existing.key = currentKey;
-				existing.inner = initial;
-				existing.dirty = false;
-				existing.config = getConfig();
-				return existing.wrapper;
-			}
-			const slot: Slot = {
-				keyFor: key,
-				build,
-				key: currentKey,
-				inner: initial,
-				dirty: false,
-				config: getConfig(),
-				wrapper: {
-					invalidate() {
-						slot.inner.invalidate();
-						slot.dirty = true;
-					},
-					render(width) {
-						try {
-							const config = getConfig();
-							if (slot.dirty || slot.config !== config) {
-								slot.dirty = false;
-								slot.config = config;
-								const nextKey = slot.keyFor();
-								if (!sameKey(slot.key, nextKey)) {
-									const rebuilt = slot.build();
-									if (rebuilt) {
-										slot.inner = rebuilt;
-										slot.key = nextKey;
-									}
-								}
-							}
-							return slot.inner.render(width);
-						} catch {
-							row.released = true;
-							return width > 0
-								? [truncateToWidth("Tool preview unavailable; awaiting native update.", width, "")]
-								: [];
-						}
-					},
-				},
-			};
-			ownedComponents.add(slot.wrapper);
-			row[slotName] = slot;
-			return slot.wrapper;
-		};
-		return {
-			// Newly owned rows use upstream native cards; existing shells need host rebuild to release.
-			renderShell: "default",
-			renderCall(args, theme, context) {
-				const row = rowFor(context.state);
-				const current = next();
-				const delegate = () => {
-					progress.release(context);
-					if (row) {
-						row.released = true;
-						if (!row.delegated) {
-							row.predecessor = current;
-							row.delegated = true;
-						}
-					}
-					const predecessor = row ? row.predecessor : current;
-					pendingRows.delete(context.toolCallId);
-					if (!predecessor?.renderCall) throw new NativeToolDisplayFallback();
-					const lastComponent =
-						row?.call ??
-						(context.lastComponent && !ownedComponents.has(context.lastComponent)
-							? context.lastComponent
-							: undefined);
-					const result = predecessor.renderCall(args, theme, { ...context, lastComponent });
-					if (row) row.call = result;
-					return result;
-				};
-				if (!row || row.released || !canOwn(name, current)) return delegate();
-				if (name === "write" || name === "edit") {
-					const proofCurrent = () => !row.released && canOwn(name, next());
-					try {
-						const path = record(args).path;
-						// Streamed JSON may expose only a prefix of the eventual path. Do not
-						// authorize a preimage until this same row reports completed arguments.
-						if (
-							proofCurrent() &&
-							!context.executionStarted &&
-							context.argsComplete &&
-							typeof path === "string" &&
-							path.length > 0
-						) {
-							pendingRows.set(context.toolCallId, {
-								name,
-								path,
-								cwd: context.cwd,
-								current: proofCurrent,
-								time: Date.now(),
-							});
-							for (const [id, proof] of pendingRows)
-								if (pendingRows.size > 16 || Date.now() - proof.time >= 60_000)
-									pendingRows.delete(id);
-						} else pendingRows.delete(context.toolCallId);
-					} catch {
-						pendingRows.delete(context.toolCallId);
-					}
-				}
-				try {
-					return (
-						component(
-							row,
-							"ownedCall",
-							() => keyFor(theme, context),
-							() => own().renderCall?.(args, theme, context),
-						) ?? delegate()
-					);
-				} catch {
-					return delegate();
-				}
-			},
-			renderResult(result, renderOptions, theme, context) {
-				const row = rowFor(context.state);
-				const current = next();
-				const delegate = () => {
-					progress.release(context);
-					if (row) {
-						row.released = true;
-						if (!row.delegated) {
-							row.predecessor = current;
-							row.delegated = true;
-						}
-					}
-					const predecessor = row ? row.predecessor : current;
-					pendingRows.delete(context.toolCallId);
-					if (!predecessor?.renderResult) throw new NativeToolDisplayFallback();
-					const lastComponent =
-						row?.result ??
-						(context.lastComponent && !ownedComponents.has(context.lastComponent)
-							? context.lastComponent
-							: undefined);
-					const rendered = predecessor.renderResult(result, renderOptions, theme, {
-						...context,
-						lastComponent,
-					});
-					if (row) row.result = rendered;
-					return rendered;
-				};
-				if (!row || row.released || !canOwn(name, current) || !hasSupportedContent(result))
-					return delegate();
-				try {
-					return (
-						component(
-							row,
-							"ownedResult",
-							() => keyFor(theme, context, result, renderOptions),
-							() => own().renderResult?.(result, renderOptions, theme, context),
-							// Tail values beyond the bounded snapshot are callback-driven, never paint-driven.
-							Array.isArray(result.content) && result.content.length > 256,
-						) ?? delegate()
-					);
-				} catch {
-					return delegate();
-				}
-			},
-		};
+		const look = lookFor(name, previous);
+		if (!look) return previous;
+		return createLookRenderers(name, look, getConfig, {
+			pending: options.pending,
+			highlighter: options.highlighter,
+			clock,
+			scriptDiffs,
+			nerdIcons: options.nerdIcons,
+			onCall: (args, context) =>
+				prove(name, args, context, () => lookFor(name, next()) !== undefined),
+		});
 	};
 	return {
 		resolver,
 		clearPending,
+		/** Keep the diff of an edit a codemode script made; Pi reports it only once. */
+		observeScriptCall(event: {
+			toolCallId: string;
+			parentToolCallId?: string;
+			result?: unknown;
+		}): void {
+			if (enabled() && lookForKind(getConfig(), "codemode") !== "pi") scriptDiffs.observe(event);
+		},
+		takeScriptDiffs: () => scriptDiffs.takeUnsaved(),
+		restoreScriptDiffs: (entries: readonly unknown[]) => scriptDiffs.restore(entries),
 		/** No evidence for this exact live call means no filesystem read. */
 		observePending(
 			event: { toolCallId: string; toolName: string; args: unknown; parentToolCallId?: string },
@@ -525,9 +199,6 @@ export function createToolDisplayController(
 			return {
 				available,
 				active: installed && enabled(),
-				bashRequiresOverride:
-					getConfig().registerToolOverrides.bash &&
-					getConfig().builtinRendererOverrides.bash !== true,
 				reason:
 					failure ??
 					(!available
@@ -537,7 +208,6 @@ export function createToolDisplayController(
 		},
 		dispose(): void {
 			disposed = true;
-			progress.dispose();
 			clearPending();
 		},
 	};

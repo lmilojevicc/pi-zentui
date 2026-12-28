@@ -9,7 +9,7 @@ import {
 	saveEditorComponentPatch,
 	saveToolDisplayComponentPatch,
 } from "../extensions/zentui/config";
-import { toolDisplayPresetPatch } from "../extensions/zentui/tool-display/presets";
+import { normalizeToolDisplayConfig } from "../extensions/zentui/tool-display/presets";
 import {
 	DEFAULT_TOOL_DISPLAY_CONFIG,
 	TOOL_DISPLAY_PRESETS,
@@ -38,38 +38,59 @@ describe("Tool display owner configuration", () => {
 		}
 		expect(defaultConfig.components.toolDisplay).toEqual(DEFAULT_TOOL_DISPLAY_CONFIG);
 	});
-	it.each(TOOL_DISPLAY_PRESETS)("expands missing %s modes without enabling", (style) => {
-		const config = mergeConfig({ components: { toolDisplay: { style } } });
-		expect(config.components.toolDisplay).toMatchObject(toolDisplayPresetPatch(style));
-		expect(config.components.toolDisplay.enabled).toBe(false);
-	});
-	it("clones ownership maps and materializes the custom summary default", () => {
+	it("keeps separate setups apart and turns nothing on by itself", () => {
 		const input = {
-			components: { toolDisplay: { customToolOverrides: { mcp_example: { kind: "mcp" } } } },
+			components: { toolDisplay: { style: "cards", customToolOverrides: { example: {} } } },
 		};
 		const a = mergeConfig(input).components.toolDisplay;
 		const b = mergeConfig(input).components.toolDisplay;
 		a.registerToolOverrides.read = false;
-		a.builtinRendererOverrides.bash = true;
-		a.customToolOverrides.mcp_example.enabled = false;
+		a.customToolOverrides.example.enabled = false;
+		expect(b.enabled).toBe(false);
 		expect(b.registerToolOverrides.read).toBe(true);
-		expect(b.builtinRendererOverrides).toEqual({});
-		expect(b.customToolOverrides.mcp_example.enabled).toBe(true);
-		expect(b.customToolOverrides.mcp_example.outputMode).toBe("summary");
+		expect(b.customToolOverrides.example).toEqual({
+			enabled: true,
+			overrideExistingRenderers: false,
+		});
+		expect(DEFAULT_TOOL_DISPLAY_CONFIG.customToolOverrides).toEqual({});
 	});
+	it("falls back to defaults for values it doesn't know", () => {
+		for (const value of ["wrong", 1, null, {}, []])
+			expect(
+				normalizeToolDisplayConfig({
+					style: value,
+					bashSyntax: value,
+					statusIcons: value,
+					runningIcon: value,
+					diffViewMode: value,
+					previewLines: String(value),
+				}),
+			).toEqual(DEFAULT_TOOL_DISPLAY_CONFIG);
+	});
+	it("treats the former Native preset as switched off, and turning it on leaves it for good", () =>
+		fixture((path) => {
+			writeFileSync(
+				path,
+				JSON.stringify({ components: { toolDisplay: { enabled: true, style: "native" } } }),
+			);
+			expect(mergeConfig(raw(path)).components.toolDisplay.enabled).toBe(false);
+			const saved = saveToolDisplayComponentPatch({ enabled: true }, path);
+			expect(saved.components.toolDisplay).toMatchObject({ enabled: true, style: "blocks" });
+			expect(mergeConfig(raw(path)).components.toolDisplay).toEqual(saved.components.toolDisplay);
+		}));
 	it("persists Bash syntax and never rewrites it through presets", () =>
 		fixture((path) => {
 			writeFileSync(path, JSON.stringify({ components: { toolDisplay: {} } }));
 			let result = saveToolDisplayComponentPatch({ bashSyntax: "pi" }, path);
 			expect(result.components.toolDisplay.bashSyntax).toBe("pi");
-			result = saveToolDisplayComponentPatch(toolDisplayPresetPatch("verbose"), path);
+			result = saveToolDisplayComponentPatch({ style: "tidy" }, path);
 			expect(result.components.toolDisplay.bashSyntax).toBe("pi");
-			expect(result.components.toolDisplay.style).toBe("verbose");
+			expect(result.components.toolDisplay.style).toBe("tidy");
 			result = saveToolDisplayComponentPatch({ bashSyntax: "semantic" }, path);
 			expect(result.components.toolDisplay.bashSyntax).toBe("semantic");
 		}));
 	it.each(TOOL_DISPLAY_PRESETS)(
-		"roundtrips %s enable/edit/disable/native without touching another config",
+		"roundtrips %s enable/edit/disable without touching another config",
 		(preset) =>
 			fixture((path, dir) => {
 				const external = join(dir, "pi-tool-display-config.json");
@@ -88,24 +109,13 @@ describe("Tool display owner configuration", () => {
 					unknown: 9,
 				};
 				writeFileSync(path, JSON.stringify(original));
-				let result = saveToolDisplayComponentPatch(
-					{ ...toolDisplayPresetPatch(preset), enabled: true },
-					path,
-				);
-				expect(result.components.toolDisplay).toMatchObject({
-					...toolDisplayPresetPatch(preset),
-					enabled: true,
-				});
-				result = saveToolDisplayComponentPatch(
-					{ readOutputMode: "summary", previewLines: 7 },
-					path,
-				);
+				let result = saveToolDisplayComponentPatch({ style: preset, enabled: true }, path);
+				expect(result.components.toolDisplay).toMatchObject({ style: preset, enabled: true });
+				result = saveToolDisplayComponentPatch({ previewLines: 7 }, path);
 				expect(result.components.toolDisplay.previewLines).toBe(7);
 				result = saveToolDisplayComponentPatch({ enabled: false }, path);
 				expect(result.components.toolDisplay.enabled).toBe(false);
 				expect(result.components.toolDisplay.previewLines).toBe(7);
-				result = saveToolDisplayComponentPatch({ enabled: true, style: "native" }, path);
-				expect(result.components.toolDisplay.style).toBe("native");
 				const saved = raw(path);
 				const { toolDisplay: _tool, ...owners } = saved.components;
 				const { toolDisplay: _old, ...oldOwners } = original.components;
@@ -158,95 +168,38 @@ describe("Tool display owner configuration", () => {
 				diffCollapsedLines: 4,
 			});
 		}));
-	it("edits and resets exact-name advanced preferences without taking execution ownership", () =>
+	it("edits and removes tools listed by name", () =>
 		fixture((path) => {
 			let config = saveToolDisplayComponentPatch(
 				{
 					registerToolOverrides: { read: false },
-					builtinRendererOverrides: { bash: true },
 					customToolOverrides: {
-						mcp_example: { enabled: true, kind: "mcp", overrideExistingRenderers: true },
-						generic_example: { outputMode: "preview" },
+						deploy: { enabled: true, overrideExistingRenderers: true },
+						fetch: {},
 					},
 				},
 				path,
 			);
 			expect(config.components.toolDisplay.enabled).toBe(false);
-			expect(config.components.toolDisplay.registerToolOverrides.write).toBe(true);
-			expect(raw(path).components.toolDisplay.customToolOverrides.mcp_example.outputMode).toBe(
-				"summary",
-			);
-			config = saveToolDisplayComponentPatch(
-				{
-					mcpOutputMode: "preview",
-					customToolOverrides: {
-						mcp_example: { outputMode: "hidden" },
-						generic_example: { enabled: false },
-					},
-				},
-				path,
-			);
-			expect(config.components.toolDisplay.customToolOverrides.mcp_example).toMatchObject({
-				kind: "mcp",
-				outputMode: "hidden",
-				overrideExistingRenderers: true,
+			expect(config.components.toolDisplay.registerToolOverrides).toMatchObject({
+				read: false,
+				write: true,
 			});
 			config = saveToolDisplayComponentPatch(
-				{
-					builtinRendererOverrides: { bash: null },
-					customToolOverrides: {
-						mcp_example: { outputMode: null },
-						generic_example: null,
-					},
-				},
+				{ customToolOverrides: { deploy: { enabled: false }, fetch: null } },
 				path,
 			);
-			expect(config.components.toolDisplay.builtinRendererOverrides).toEqual({});
-			expect(config.components.toolDisplay.customToolOverrides.mcp_example.outputMode).toBe(
-				"summary",
-			);
-			expect(raw(path).components.toolDisplay.customToolOverrides.mcp_example).not.toHaveProperty(
-				"outputMode",
-			);
-			expect(raw(path).components.toolDisplay.customToolOverrides).not.toHaveProperty(
-				"generic_example",
-			);
-		}));
-	it("persists and resets only Bash renderer consent while dormant", () =>
-		fixture((path) => {
-			writeFileSync(
-				path,
-				JSON.stringify({
-					components: {
-						toolDisplay: { enabled: false, builtinRendererOverrides: { edit: true } },
-						thinkingSteps: { enabled: true, mode: "rail" },
-						userMessages: { enabled: false },
-					},
-				}),
-			);
-			const before = raw(path).components;
-			let config = saveToolDisplayComponentPatch(
-				{ builtinRendererOverrides: { bash: true } },
-				path,
-			);
-			expect(config.components.toolDisplay.enabled).toBe(false);
-			expect(raw(path).components.toolDisplay.builtinRendererOverrides).toEqual({
-				edit: true,
-				bash: true,
+			expect(config.components.toolDisplay.customToolOverrides).toEqual({
+				deploy: { enabled: false, overrideExistingRenderers: true },
 			});
-			config = saveToolDisplayComponentPatch({ builtinRendererOverrides: { bash: null } }, path);
-			expect(config.components.toolDisplay.builtinRendererOverrides).toEqual({ edit: true });
-			expect(raw(path).components.toolDisplay.builtinRendererOverrides).toEqual({ edit: true });
-			expect(raw(path).components.thinkingSteps).toEqual(before.thinkingSteps);
-			expect(raw(path).components.userMessages).toEqual(before.userMessages);
+			expect(Object.keys(raw(path).components.toolDisplay.customToolOverrides)).toEqual(["deploy"]);
 		}));
 	it("rejects reserved builtin/prototype and malformed advanced entries", () => {
 		const input = JSON.parse(
-			'{"customToolOverrides":{"read":true,"__proto__":true,"constructor":true,"bad":[],"ok":true},"builtinRendererOverrides":{"foreign":true},"registerToolOverrides":{"read":"yes"},"enableNativeUserMessageBox":true}',
+			'{"customToolOverrides":{"read":true,"__proto__":true,"constructor":true,"bad":[],"ok":true},"registerToolOverrides":{"read":"yes"},"enableNativeUserMessageBox":true}',
 		);
 		const owner = mergeConfig({ components: { toolDisplay: input } }).components.toolDisplay;
 		expect(Object.keys(owner.customToolOverrides)).toEqual(["ok"]);
-		expect(owner.builtinRendererOverrides).toEqual({});
 		expect(owner.registerToolOverrides.read).toBe(true);
 		expect(owner).not.toHaveProperty("enableNativeUserMessageBox");
 	});
@@ -256,25 +209,17 @@ describe("Tool display owner configuration", () => {
 				enabled: true,
 				style: "future",
 				previewLines: "future",
-				customToolOverrides: { example: { kind: "mcp" } },
+				customToolOverrides: { example: { kind: "mcp" } }, // From 0.36.
 			};
 			writeFileSync(path, JSON.stringify({ components: { toolDisplay } }));
 			saveEditorComponentPatch({ modelLabel: "name" }, path);
 			expect(raw(path).components.toolDisplay).toEqual(toolDisplay);
 		}));
-	it("includes Tool display in confirmed all-owner migration with the custom summary default", () =>
+	it("includes Tool display when every component is migrated", () =>
 		fixture((path) => {
-			writeFileSync(
-				path,
-				JSON.stringify({
-					components: { toolDisplay: { customToolOverrides: { example: { kind: "mcp" } } } },
-				}),
-			);
+			writeFileSync(path, JSON.stringify({ components: { toolDisplay: { style: "verbose" } } }));
 			migrateComponentSelections(path);
-			expect(raw(path).components.toolDisplay.enabled).toBe(false);
-			expect(raw(path).components.toolDisplay.customToolOverrides.example.outputMode).toBe(
-				"summary",
-			);
+			expect(raw(path).components.toolDisplay).toMatchObject({ enabled: false, style: "cards" });
 		}));
 	it.each(["{ broken", "[]", "null"])("refuses corrupt JSON %s without rewriting bytes", (bytes) =>
 		fixture((path) => {

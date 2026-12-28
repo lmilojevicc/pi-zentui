@@ -1,13 +1,11 @@
 import { readFileSync } from "node:fs";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it, vi } from "vitest";
-import { validateBashPaint } from "../extensions/zentui/tool-display/bash-display.js";
 import {
 	BASH_KIND_ROLES,
 	BASH_ROLE_BORROWS,
 	BASH_ROLE_ORDER,
 	BASH_ROLE_TOKENS,
-	BASH_SYNTAX_THEME_TOKENS,
 	type BashPaletteTheme,
 	type BashToken,
 	type BashTokenKind,
@@ -1073,10 +1071,8 @@ describe("bash-highlight palette and paint", () => {
 		expect(painted).toEqual([]);
 		expect(palette.unpainted).toEqual([...BASH_ROLE_ORDER]);
 	});
-	it("declares every primary and fallback theme token once", () => {
-		const candidates = BASH_ROLE_ORDER.flatMap((role) => BASH_ROLE_TOKENS[role]);
-		expect(new Set(BASH_SYNTAX_THEME_TOKENS)).toEqual(new Set(candidates));
-		expect(BASH_SYNTAX_THEME_TOKENS.length).toBe(new Set(candidates).size);
+	it("gives every role theme tokens to try, and only two roles may borrow", () => {
+		for (const role of BASH_ROLE_ORDER) expect(BASH_ROLE_TOKENS[role].length).toBeGreaterThan(0);
 		expect(Object.keys(BASH_ROLE_BORROWS).sort()).toEqual(["quiet", "redirect"]);
 	});
 	it("paints only foreground SGR and keeps base arg/space at terminal default", () => {
@@ -1150,67 +1146,6 @@ describe("bash-highlight palette and paint", () => {
 		for (const role of BASH_ROLE_ORDER) {
 			const ansi = palette.roles[role].ansi;
 			expect(ansi === undefined || /^\x1b\[(?:38;5;\d{1,3})m$/.test(ansi)).toBe(true);
-		}
-	});
-});
-
-describe("bash-display paint validation", () => {
-	it.each([
-		"e\u0301",
-		"👩‍💻",
-		"🇯🇵🇺🇸",
-		"\u1100\u1161",
-		"界 👩‍💻 e\u0301",
-		" \u0e33",
-		"\u0600x",
-		"👍🏽",
-		"a\r\nb",
-		"x\u0308\u0301y",
-	])("accepts an inserted SGR exactly at a grapheme boundary: %j", (text) => {
-		const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-		const boundaries = new Set([0, text.length]);
-		for (const segment of segmenter.segment(text)) boundaries.add(segment.index);
-		for (let index = 0; index <= text.length; index++) {
-			const painted = `${text.slice(0, index)}\x1b[38;5;1m${text.slice(index)}`;
-			expect(validateBashPaint(text, painted) !== undefined).toBe(boundaries.has(index));
-		}
-	});
-	it("rejects an SGR inside a cluster but accepts it between clusters", () => {
-		expect(validateBashPaint("e\u0301", "e\x1b[38;5;1m\u0301")).toBeUndefined();
-		expect(validateBashPaint(" \u0e33", " \x1b[38;5;1m\u0e33")).toBeUndefined();
-		expect(validateBashPaint("\u0600x", "\u0600\x1b[38;5;1mx")).toBeUndefined();
-		expect(validateBashPaint("x — y", "x \x1b[38;5;1m— y")).toBeDefined();
-		// Relocation is opt-in: moving a valid leading SGR over the space would put it
-		// inside the spacing-mark cluster and corrupt the row.
-		expect(validateBashPaint(" \u0e33", "\x1b[38;5;1m \u0e33")).toBeDefined();
-		expect(validateBashPaint(" \u0e33", "\x1b[38;5;1m \u0e33", { relocate: true })).toBeUndefined();
-	});
-	it.each(["ab", "éab"])("bounds 256-color channels above 255 for %j", (display) => {
-		expect(validateBashPaint(display, `\x1b[38;5;256m${display}\x1b[39m`)).toBeUndefined();
-		expect(validateBashPaint(display, `\x1b[38;5;259m${display}\x1b[39m`)).toBeUndefined();
-		expect(validateBashPaint(display, `\x1b[38;5;255m${display}\x1b[39m`)).toBe(
-			`\x1b[38;5;255m${display}\x1b[39m`,
-		);
-		expect(validateBashPaint(display, `\x1b[38;5;0m${display}\x1b[39m`)).toBe(
-			`\x1b[38;5;0m${display}\x1b[39m`,
-		);
-	});
-	it("validates a cold non-ASCII row with one segmenter pass and few lookups", () => {
-		const palette = resolveBashPalette(tokenTheme(CATPPUCCIN));
-		const command = `echo 界界界 ${"a".repeat(1800)} — 界 tail`;
-		const painted = paintBashBatch(tokenizeBashBatch(command), palette);
-		expect(stripSgr(painted)).toBe(command);
-		const segmentsPrototype = Object.getPrototypeOf(
-			new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment("ab"),
-		);
-		const containing = vi.spyOn(segmentsPrototype, "containing");
-		const segment = vi.spyOn(Intl.Segmenter.prototype, "segment");
-		try {
-			expect(validateBashPaint(command, painted)).toBeDefined();
-			expect(segment.mock.calls.length).toBeLessThanOrEqual(1);
-			expect(containing.mock.calls.length).toBeLessThanOrEqual(2);
-		} finally {
-			vi.restoreAllMocks();
 		}
 	});
 });
