@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { loadConfig, type ZentuiConfig } from "./config.ts";
+import { editorMetadataReferences } from "./custom-variable-demand.ts";
 import { activeFooterReferences } from "./footer-references.ts";
 import {
 	type ContextUsageSnapshot,
@@ -137,11 +138,10 @@ export class OmpState {
 	}
 
 	private demand() {
-		const { editor } = this.config.components;
 		return projectDemand(
 			this.config,
 			this.host.footerActive() ? activeFooterReferences(this.config) : new Set(),
-			editor.enabled && editor.style === "minimalist",
+			editorMetadataReferences(this.config),
 		);
 	}
 
@@ -201,6 +201,12 @@ export class OmpState {
 				inputTokens: totals.input,
 				outputTokens: totals.output,
 				cacheHitRate: totals.latestCacheHitRate,
+				cwd: ctx.cwd,
+				branch: git.branch,
+				dirty: git.dirty,
+				ahead: git.ahead,
+				behind: git.behind,
+				costLabel: state.costLabel,
 			};
 			return {
 				thinkingLevel,
@@ -208,13 +214,7 @@ export class OmpState {
 				meta: { ...shared, providerLabel: state.providerLabel },
 				minimalist: {
 					...shared,
-					cwd: ctx.cwd,
 					projectRoot: this.roots.cachedRootForCwd(ctx.cwd),
-					branch: git.branch,
-					dirty: git.dirty,
-					ahead: git.ahead,
-					behind: git.behind,
-					costLabel: state.costLabel,
 					provider: state.providerLabel,
 				},
 			};

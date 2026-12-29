@@ -6,7 +6,8 @@ import { renderAccentRailEditorFrame } from "../extensions/zentui/accent-rail-ed
 import type { CodexQuota } from "../extensions/zentui/codex-quota";
 import { codexQuotaText } from "../extensions/zentui/codex-quota-display";
 import { mergeConfig } from "../extensions/zentui/config";
-import { renderEditorMetadataFormat } from "../extensions/zentui/editor-metadata-format";
+import { renderEditorMetadataTokens } from "../extensions/zentui/editor-metadata-format";
+import { parseFooterFormat } from "../extensions/zentui/footer-format";
 import { installFooter } from "../extensions/zentui/footer";
 import { emptyGitStatus } from "../extensions/zentui/git";
 import { renderMinimalistFrame } from "../extensions/zentui/minimalist-editor";
@@ -273,9 +274,9 @@ it("preserves default spacing and custom editor template authority when gated", 
 		codexQuota: snapshots[1],
 	};
 	const render = (format: string) =>
-		plain(renderEditorMetadataFormat(format, values, theme, config));
+		plain(renderEditorMetadataTokens(parseFooterFormat(format), values, theme, config));
 	expect(render(config.components.editor.styles.opencode.metadataFormat)).toBe(
-		"model  OpenAI Codex  high",
+		"model OpenAI Codex · high",
 	);
 	expect(render("$model( | $codex_quota)")).toBe("model");
 	config.components.editor.codexQuota = true;

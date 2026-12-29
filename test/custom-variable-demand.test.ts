@@ -35,7 +35,7 @@ describe("Minimalist template dependency demand", () => {
 		expect(editorMetadataReferences(config).size).toBe(0);
 		expect(editorWantsContext(config)).toBe(false);
 		expect(editorWantsCodexQuota(config)).toBe(false);
-		expect(projectDemand(config, new Set(), true)).toMatchObject({
+		expect(projectDemand(config, new Set(), editorMetadataReferences(config))).toMatchObject({
 			active: false,
 			git: false,
 			root: false,
@@ -58,7 +58,7 @@ describe("Minimalist template dependency demand", () => {
 				},
 			},
 		});
-		expect(projectDemand(config, new Set(), true).git).toBe(true);
+		expect(projectDemand(config, new Set(), editorMetadataReferences(config)).git).toBe(true);
 		expect(editorMetadataReferences(config).has("turn_duration")).toBe(true);
 		expect(editorMetadataReferences(config).has("cost")).toBe(true);
 	});
@@ -119,7 +119,7 @@ it.each(["minimalist", "opencode", "opencode-copy-friendly"] as const)(
 		expect(editorDemandsCustomVariable(config)).toBe(false);
 		expect(editorWantsContext(config)).toBe(false);
 		expect(editorWantsCodexQuota(config)).toBe(false);
-		expect(projectDemand(config, new Set(), true)).toMatchObject({
+		expect(projectDemand(config, new Set(), editorMetadataReferences(config))).toMatchObject({
 			active: false,
 			git: false,
 			root: false,
@@ -133,7 +133,6 @@ it.each(["minimalist", "opencode", "opencode-copy-friendly"] as const)(
 		else config.components.editor.styles[style].metadataFormat = format;
 		expect([...editorMetadataReferences(config)]).toEqual([
 			"git_branch",
-			"build",
 			"usage_quota",
 			"codex_quota",
 		]);

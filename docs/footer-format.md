@@ -65,7 +65,7 @@ To keep metadata on the right, set both templates independently:
 
 These keys belong under `components.footer.styles.starship`. Separate metadata chunks can wrap at narrow widths; a single combined chunk may truncate thinking. Earlier right-hand chunks take priority; project details and later telemetry may be truncated or omitted.
 
-Footer configuration never changes the Editor. To hide those details there, independently customize `components.editor.styles.opencode.metadataFormat` or `components.editor.styles.opencode-copy-friendly.metadataFormat`, omitting `$model`, `$provider`, and `$thinking`. Use `" "` for no metadata; `""` restores the default. See [Editor metadata format](./configuration.md#editor-metadata-format).
+Footer configuration never changes the Editor. To hide those details there, edit its metadata positions; an empty `bottomLeft` hides the model, provider and thinking level. See [Editor metadata positions](./configuration.md#editor-metadata-positions).
 
 Set or clear the template at runtime:
 
@@ -276,7 +276,7 @@ content. Retained fields keep their ANSI styles, hyperlinks, Unicode and icons.
 **Do not pad the marker with spaces:** the surface's already styled separator
 owns its spacing. Retained field output is not implicitly trimmed; any literal
 padding inside a populated field remains template-owned. Footer uses its existing
-styled `|`, Minimalist its configured `–` or `·`, and both Opencode variants
+styled `|`, Minimalist its configured `–` or `·`, and both OpenCode Outline variants
 use neutral border-styled `·` for this marker only.
 
 Each parenthesized group is a local sibling scope. For example,

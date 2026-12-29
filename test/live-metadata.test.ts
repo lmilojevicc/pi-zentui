@@ -188,8 +188,8 @@ describe("live metadata effective owner demand", () => {
 		config.components.workingLine.segments.tokenRate = false;
 		expect(liveMetadataDemand(config, owned).tokenRate).toBe(false);
 	});
-	it("unsupported and accent-rail surfaces leave independent Working rate demand intact", () => {
-		for (const style of ["future-style", "accent-rail"]) {
+	it("unsupported and railed surfaces leave independent Working rate demand intact", () => {
+		for (const style of ["future-style", "accent-rail", "double-rail"]) {
 			const config = mergeConfig({
 				components: {
 					editor: { style, styles: { opencode: { metadataFormat: "$ci" } } },

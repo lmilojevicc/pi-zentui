@@ -4,6 +4,7 @@ import {
 	FOOTER_FORMAT_ALIASES,
 	FOOTER_FORMAT_VARIABLES,
 	OPENCODE_FORMAT_VARIABLES,
+	PANEL_EDITOR_STYLES,
 	type WorkingLineComponentPatch,
 	type ZentuiConfig,
 } from "./config.ts";
@@ -125,13 +126,12 @@ export function customValueColorKeys(
 		owner === "editor"
 			? [
 					normalizeMinimalistVariables(config.components.editor.styles.minimalist.variables),
-					normalizeTemplateVariables(
-						config.components.editor.styles.opencode.variables,
-						OPENCODE_FORMAT_VARIABLES,
-					),
-					normalizeTemplateVariables(
-						config.components.editor.styles["opencode-copy-friendly"].variables,
-						OPENCODE_FORMAT_VARIABLES,
+					...[...PANEL_EDITOR_STYLES, "opencode" as const, "opencode-copy-friendly" as const].map(
+						(style) =>
+							normalizeTemplateVariables(
+								config.components.editor.styles[style].variables,
+								OPENCODE_FORMAT_VARIABLES,
+							),
 					),
 				]
 			: [

@@ -2,19 +2,50 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { CodexQuota } from "./codex-quota.ts";
 import { codexQuotaText, renderCodexQuota } from "./codex-quota-display.ts";
-import { componentColor, editorShellColor } from "./component-colors.ts";
-import { OPENCODE_FORMAT_VARIABLES, type ZentuiConfig } from "./config.ts";
+import { type ComponentColorKey, componentColor, editorShellColor } from "./component-colors.ts";
+import type { EditorStyle, ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
-import { normalizeTemplateVariables } from "./custom-variable-format.ts";
+import {
+	editorTemplateVariables,
+	panelEditorStyle,
+	positionedEditorStyle,
+} from "./editor-templates.ts";
 import {
 	parseFooterFormat,
 	type ReadonlyFormatToken,
 	renderJoinedTokenFields,
 } from "./footer-format.ts";
-import { buildSessionTokenLabel, formatCacheHitRate, formatContextPercentLabel } from "./format.ts";
+import {
+	buildSessionTokenLabel,
+	formatCacheHitRate,
+	formatContextPercentLabel,
+	formatCount,
+	formatCwdLabel,
+	formatElapsedDuration,
+} from "./format.ts";
 import { type HostTemplateValues, isHostTemplateVariable } from "./host-template-values.ts";
 import { liveMetadataColor } from "./live-metadata-display.ts";
-import { EDITOR_ACCENT_FALLBACK, renderStyleForSourceOrFallback, safeThemeFg } from "./style.ts";
+import { sanitizeEditorMetadataText } from "./metadata-text.ts";
+import {
+	EDITOR_ACCENT_FALLBACK,
+	renderStyleForSourceOrFallback,
+	safeThemeFg,
+	type SourceStyleFallback,
+} from "./style.ts";
+
+export { sanitizeEditorMetadataText } from "./metadata-text.ts";
+
+/** Project and session details, collected only while a template refers to them. */
+export type EditorDetailValues = {
+	cwd?: string;
+	branch?: string;
+	dirty?: boolean;
+	ahead?: number;
+	behind?: number;
+	costLabel?: string;
+	agentDurationMs?: number;
+	agentActive?: boolean;
+};
 
 export type EditorMetadataValues = {
 	codexQuota?: CodexQuota;
@@ -32,7 +63,7 @@ export type EditorMetadataValues = {
 	cacheHitRate?: number;
 	customVariables?: ReadonlyMap<string, string>;
 	hostTemplateValues?: HostTemplateValues;
-};
+} & EditorDetailValues;
 
 type RenderedTokens = {
 	styled: string;
@@ -46,107 +77,14 @@ export type EditorMetadataZones = {
 	right: string;
 };
 
-const ESC = 0x1b;
-const BEL = 0x07;
-const CAN = 0x18;
-const SUB = 0x1a;
-const C1_DCS = 0x90;
-const C1_CSI = 0x9b;
-const C1_ST = 0x9c;
-const C1_OSC = 0x9d;
-const C1_SOS = 0x98;
-const C1_PM = 0x9e;
-const C1_APC = 0x9f;
-
-function consumeCsi(value: string, start: number): number {
-	for (let index = start; index < value.length; index++) {
-		const code = value.charCodeAt(index);
-		if (code === CAN || code === SUB) return index + 1;
-		if (code >= 0x40 && code <= 0x7e) return index + 1;
-	}
-	return value.length;
-}
-
-function consumeControlString(value: string, start: number, allowBel: boolean): number {
-	for (let index = start; index < value.length; index++) {
-		const code = value.charCodeAt(index);
-		if (code === CAN || code === SUB) return index + 1;
-		if (allowBel && code === BEL) return index + 1;
-		if (code === C1_ST) return index + 1;
-		if (code === ESC && value.charCodeAt(index + 1) === 0x5c) return index + 2;
-	}
-	return value.length;
-}
-
-function consumeEscape(value: string, start: number): number {
-	if (start + 1 >= value.length) return value.length;
-	const next = value.charCodeAt(start + 1);
-	if (next === 0x5b) return consumeCsi(value, start + 2);
-	if (next === 0x5d) return consumeControlString(value, start + 2, true);
-	if (next === 0x50 || next === 0x58 || next === 0x5e || next === 0x5f) {
-		return consumeControlString(value, start + 2, false);
-	}
-
-	let index = start + 1;
-	while (index < value.length) {
-		const code = value.charCodeAt(index);
-		if (code >= 0x20 && code <= 0x2f) {
-			index += 1;
-			continue;
-		}
-		return code >= 0x30 && code <= 0x7e ? index + 1 : index;
-	}
-	return value.length;
-}
-
-function isNormalizedWhitespace(code: number): boolean {
-	return (
-		code === 0x09 ||
-		code === 0x0a ||
-		code === 0x0b ||
-		code === 0x0c ||
-		code === 0x0d ||
-		code === 0x85 ||
-		code === 0x2028 ||
-		code === 0x2029
-	);
-}
-
-export function sanitizeEditorMetadataText(value: string): string {
-	let sanitized = "";
-	for (let index = 0; index < value.length;) {
-		const code = value.charCodeAt(index);
-		if (code === ESC) {
-			index = consumeEscape(value, index);
-			continue;
-		}
-		if (code === C1_CSI) {
-			index = consumeCsi(value, index + 1);
-			continue;
-		}
-		if (code === C1_OSC) {
-			index = consumeControlString(value, index + 1, true);
-			continue;
-		}
-		if (code === C1_DCS || code === C1_SOS || code === C1_PM || code === C1_APC) {
-			index = consumeControlString(value, index + 1, false);
-			continue;
-		}
-		if (isNormalizedWhitespace(code)) {
-			sanitized += " ";
-			do index += 1;
-			while (index < value.length && isNormalizedWhitespace(value.charCodeAt(index)));
-			continue;
-		}
-		if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
-			index += 1;
-			continue;
-		}
-		sanitized += value[index];
-		index += 1;
-	}
-	return sanitized;
-}
+/** Separators and side details: readable on a filled surface, quieter than the provider. */
+const DETAIL_COLOR = "dim";
+/** Quiet text beside the model, readable on a filled surface too. */
+export const editorDetail = (uiTheme: Theme, text: string) =>
+	safeThemeFg(uiTheme, DETAIL_COLOR, text);
+/** OpenCode's own metadata row: gray provider, bold orange thinking level. */
+const PROVIDER_FALLBACK: SourceStyleFallback = { theme: "muted", terminal: "bright-black" };
+const THINKING_FALLBACK: SourceStyleFallback = { theme: "bold warning", terminal: "bold fg:215" };
 
 function editorThinkingStyle(config: ZentuiConfig, level: string): string | undefined {
 	switch (level.toLowerCase()) {
@@ -194,11 +132,21 @@ function renderVariable(
 	shellMode = false,
 ): { plain: string; styled: string } {
 	const editor = config.components.editor;
-	const style =
-		editor.style === "opencode-copy-friendly"
-			? editor.styles[editor.style]
-			: editor.styles.opencode;
-	const aliases = normalizeTemplateVariables(style.variables, OPENCODE_FORMAT_VARIABLES);
+	const template = editorTemplateVariables(
+		config,
+		positionedEditorStyle(editor.style) ?? "opencode",
+	);
+	const aliases = template.variables;
+	const customValue = (key: string) =>
+		renderCustomValue({
+			key,
+			raw: values.customVariables?.get(key) ?? "",
+			colors: editor.customValueColors,
+			mode: template.extensionColorMode ?? "original",
+			theme: uiTheme,
+			source: editor.colorSource,
+			fallbackStyle: config.colors.extensionStatus,
+		});
 	if (isHostTemplateVariable(name) && !Object.hasOwn(aliases, name)) {
 		const plain = sanitizeEditorMetadataText(values.hostTemplateValues?.[name] ?? "");
 		return {
@@ -208,27 +156,30 @@ function renderVariable(
 						uiTheme,
 						editor.colorSource,
 						liveMetadataColor(config, "editor", name) ?? componentColor(config, "editor", "border"),
-						"border",
+						DETAIL_COLOR,
 						plain,
 					)
 				: "",
 		};
 	}
 	if (Object.hasOwn(aliases, name)) {
-		const raw = values.customVariables?.get(aliases[name]) ?? "";
-		const text = renderCustomValue({
-			key: aliases[name],
-			raw,
-			colors: editor.customValueColors,
-			mode: style.extensionColorMode ?? "original",
-			theme: uiTheme,
-			source: editor.colorSource,
-			fallbackStyle: config.colors.extensionStatus,
-		});
+		const text = customValue(aliases[name]);
 		const plain = sanitizeEditorMetadataText(text);
 		return {
 			plain,
 			styled: plain ? text : "",
+		};
+	}
+	if (name === "extensions") {
+		const named = new Set(Object.values(aliases));
+		const published = [...(values.customVariables?.keys() ?? [])]
+			.sort()
+			.filter((key) => !named.has(key))
+			.map(customValue)
+			.filter((text) => sanitizeEditorMetadataText(text).trim());
+		return {
+			plain: published.map(sanitizeEditorMetadataText).join(" · "),
+			styled: published.join(safeThemeFg(uiTheme, DETAIL_COLOR, " · ")),
 		};
 	}
 	if (name === "codex_quota") {
@@ -263,7 +214,8 @@ function renderVariable(
 											})
 										: name === "cache_hit"
 											? formatCacheHitRate(values.cacheHitRate)
-											: "";
+											: undefined;
+	if (raw === undefined) return renderDetail(name, values, uiTheme, config);
 	const plain = sanitizeEditorMetadataText(raw);
 	if (!plain) return { plain: "", styled: "" };
 
@@ -292,7 +244,7 @@ function renderVariable(
 				uiTheme,
 				colorSource,
 				componentColor(config, "editor", "provider"),
-				"text",
+				PROVIDER_FALLBACK,
 				plain,
 			),
 		};
@@ -304,15 +256,131 @@ function renderVariable(
 				uiTheme,
 				colorSource,
 				editorThinkingStyle(config, plain),
-				"muted",
+				THINKING_FALLBACK,
 				plain,
 			),
 		};
 	}
-	if (name === "session_name" || name === "context" || name === "tokens" || name === "cache_hit") {
-		return { plain, styled: safeThemeFg(uiTheme, "border", plain) };
+	if (name === "context") return contextDetail(plain, values.contextPercent, uiTheme, config);
+	if (name === "session_name" || name === "tokens" || name === "cache_hit") {
+		return { plain, styled: safeThemeFg(uiTheme, DETAIL_COLOR, plain) };
 	}
 	return { plain: "", styled: "" };
+}
+
+/** Slab, Flex and Chips color their details like the Footer; the OpenCode looks keep them gray. */
+const colorsDetails = (style: EditorStyle) =>
+	style !== "opencode-filled" && panelEditorStyle(style) !== undefined;
+
+/** Details beside the model stay gray unless the style or the user colors them. */
+function renderDetail(
+	name: string,
+	values: EditorMetadataValues,
+	uiTheme: Theme,
+	config: ZentuiConfig,
+): { plain: string; styled: string } {
+	const { colors, colorSource, style } = config.components.editor;
+	type DetailColor = "cwd" | "gitBranch" | "gitStatus" | "cost" | "sessionDuration";
+	const paint = (key: DetailColor | undefined, text: string, fallback?: "success" | "error") => {
+		const shared = (name: DetailColor) =>
+			colorsDetails(style)
+				? (componentColor(config, "editor", name) ?? config.colors[name])
+				: colors?.[name];
+		const own = key && shared(key);
+		return own === undefined
+			? fallback
+				? safeThemeFg(uiTheme, fallback, text)
+				: editorDetail(uiTheme, text)
+			: renderStyleForSourceOrFallback(uiTheme, colorSource, own, DETAIL_COLOR, text);
+	};
+	const detail = (
+		key: DetailColor | undefined,
+		value: string | undefined,
+		fallback?: "success" | "error",
+	) => {
+		const plain = sanitizeEditorMetadataText(value ?? "");
+		return { plain, styled: plain ? paint(key, plain, fallback) : "" };
+	};
+	const count = (value: number | undefined) =>
+		value !== undefined && Number.isFinite(value) ? formatCount(value) : "";
+	switch (name) {
+		case "cwd":
+			return detail(
+				"cwd",
+				values.cwd ? formatCwdLabel(values.cwd, "", { mode: "full", depth: 2 }) : "",
+			);
+		case "git_branch":
+			return detail("gitBranch", values.branch);
+		case "git_status": {
+			const parts = [
+				values.dirty ? detail("gitStatus", "*") : undefined,
+				(values.ahead ?? 0) > 0 ? detail("gitStatus", `↑${values.ahead}`, "success") : undefined,
+				(values.behind ?? 0) > 0 ? detail("gitStatus", `↓${values.behind}`, "error") : undefined,
+			].filter((part) => part !== undefined);
+			return {
+				plain: parts.map((part) => part.plain).join(" "),
+				styled: parts.map((part) => part.styled).join(" "),
+			};
+		}
+		case "cost":
+			return detail("cost", values.costLabel);
+		case "turn_duration":
+			return detail(
+				"sessionDuration",
+				values.agentDurationMs === undefined ? "" : formatElapsedDuration(values.agentDurationMs),
+			);
+		case "input_tokens":
+			return detail(undefined, count(values.inputTokens));
+		case "output_tokens":
+			return detail(undefined, count(values.outputTokens));
+		case "context_percent":
+			return contextDetail(
+				contextPercentLabel(values.contextPercent),
+				values.contextPercent,
+				uiTheme,
+				config,
+			);
+		default:
+			return { plain: "", styled: "" };
+	}
+}
+
+/** Quiet until the window gets full, then in the warning and error colors, shared ones included. */
+function contextDetail(
+	plain: string,
+	percent: number | undefined,
+	uiTheme: Theme,
+	config: ZentuiConfig,
+): { plain: string; styled: string } {
+	if (!plain) return { plain: "", styled: "" };
+	const { colors, colorSource } = config.components.editor;
+	const level = percent ?? 0;
+	const [key, fallback]: [ComponentColorKey<"editor">, SourceStyleFallback | undefined] =
+		level >= 90
+			? ["contextError", { theme: "error", terminal: "red" }]
+			: level >= 70
+				? ["contextWarning", { theme: "warning", terminal: "yellow" }]
+				: ["contextNormal", undefined];
+	const own = fallback ? componentColor(config, "editor", key) : colors?.[key];
+	return {
+		plain,
+		styled:
+			own === undefined && !fallback
+				? editorDetail(uiTheme, plain)
+				: renderStyleForSourceOrFallback(
+						uiTheme,
+						colorSource,
+						own,
+						fallback ?? DETAIL_COLOR,
+						plain,
+					),
+	};
+}
+
+function contextPercentLabel(percent: number | undefined): string {
+	return percent !== undefined && Number.isFinite(percent)
+		? `${Math.round(Math.max(0, Math.min(999, percent)))}%`
+		: "";
 }
 
 function renderTokens(
@@ -334,7 +402,7 @@ function renderTokens(
 				hasNonEmptyDynamic ||= rendered.hasNonEmptyDynamic;
 			return rendered.styled;
 		},
-		() => safeThemeFg(uiTheme, "border", " · "),
+		() => safeThemeFg(uiTheme, DETAIL_COLOR, " · "),
 	);
 	// An empty join cannot keep an enclosing optional group alive.
 	if (hasJoin && !stripVTControlCharacters(styled).trim()) hasDynamic = true;
@@ -355,7 +423,7 @@ function renderTokenField(
 	for (const token of tokens) {
 		if (token.kind === "text") {
 			const plain = sanitizeEditorMetadataText(token.value);
-			if (plain) styled += safeThemeFg(uiTheme, "border", plain);
+			if (plain) styled += safeThemeFg(uiTheme, DETAIL_COLOR, plain);
 			continue;
 		}
 		if (token.kind === "fill") {
@@ -382,55 +450,12 @@ function renderTokenField(
 	return { styled, hasDynamic, hasNonEmptyDynamic };
 }
 
-export function renderEditorMetadataFormatSplit(
-	format: string,
-	values: EditorMetadataValues,
-	uiTheme: Theme,
-	config: ZentuiConfig,
-	shellMode = false,
-): EditorMetadataZones {
-	const tokens = parseFooterFormat(sanitizeEditorMetadataText(format));
-	const fillIndices: number[] = [];
-	for (let index = 0; index < tokens.length; index++) {
-		if (tokens[index]?.kind === "fill") fillIndices.push(index);
-	}
-
-	const first = fillIndices[0];
-	const second = fillIndices[1];
-	if (first === undefined) {
-		return {
-			left: renderTokens(tokens, values, uiTheme, config, shellMode).styled,
-			middle: "",
-			right: "",
-		};
-	}
-	if (second === undefined) {
-		return {
-			left: renderTokens(tokens.slice(0, first), values, uiTheme, config, shellMode).styled,
-			middle: "",
-			right: renderTokens(tokens.slice(first + 1), values, uiTheme, config, shellMode).styled,
-		};
-	}
-	return {
-		left: renderTokens(tokens.slice(0, first), values, uiTheme, config, shellMode).styled,
-		middle: renderTokens(tokens.slice(first + 1, second), values, uiTheme, config, shellMode)
-			.styled,
-		right: renderTokens(tokens.slice(second + 1), values, uiTheme, config, shellMode).styled,
-	};
-}
-
-export function renderEditorMetadataFormat(
-	format: string,
+export function renderEditorMetadataTokens(
+	tokens: readonly ReadonlyFormatToken[],
 	values: EditorMetadataValues,
 	uiTheme: Theme,
 	config: ZentuiConfig,
 	shellMode = false,
 ): string {
-	return renderTokens(
-		parseFooterFormat(sanitizeEditorMetadataText(format)),
-		values,
-		uiTheme,
-		config,
-		shellMode,
-	).styled;
+	return renderTokens(tokens, values, uiTheme, config, shellMode).styled;
 }

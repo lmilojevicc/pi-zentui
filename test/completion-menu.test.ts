@@ -39,7 +39,7 @@ describe("completion menu surfaces", () => {
 			"  settings                              ",
 			"  files                                 ",
 			"────────────────────────────────────────",
-			" ↑↓ Navigate   Enter Use   Esc Close    ",
+			"  ↑↓ Navigate   Enter Use   Esc Close   ",
 		]);
 		expect(rows.join("\n")).not.toContain("Results");
 		expect(rows.join("\n")).not.toContain("\x1b[48;5;234m");
@@ -239,7 +239,7 @@ describe("completion menu surfaces", () => {
 		expect(compact.map(plain)).toEqual([
 			"  item            ",
 			"──────────────────",
-			" ↑↓   Enter   Esc ",
+			"  ↑↓   Enter   Esc",
 		]);
 		const tiny = renderCompletionPalette({
 			lines: ["→ item"],

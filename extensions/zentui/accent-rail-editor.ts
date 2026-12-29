@@ -6,15 +6,16 @@ import {
 	applyOwnedSurfaceBackground,
 	fillTerminalLine,
 	renderCompletionRows,
+	replaceNativeSelectedPrefix,
 } from "./completion-menu.ts";
 import { componentColor } from "./component-colors.ts";
 import type { ZentuiConfig } from "./config.ts";
-import { resolveAccentRailGlyph } from "./rail-glyph.ts";
+import { resolveEditorRailGlyph } from "./rail-glyph.ts";
 import { renderStyleForSourceOrFallback, type SourceStyleFallback } from "./style.ts";
 
 export const ACCENT_RAIL_CHROME_WIDTH = 2;
 
-const ACCENT_RAIL_FALLBACK: SourceStyleFallback = {
+export const ACCENT_RAIL_FALLBACK: SourceStyleFallback = {
 	theme: "syntaxNumber",
 	terminal: "fg:215",
 };
@@ -29,6 +30,8 @@ export type AccentRailEditorFrameOptions = {
 	width: number;
 	editorLines: string[];
 	autocompleteLines?: string[];
+	/** Padding the native editor drew around `editorLines`; the other rows get the same. */
+	paddingX?: number;
 	viewport?: AccentRailViewport;
 	rightStatus?: string;
 	uiTheme: Theme;
@@ -38,10 +41,6 @@ export type AccentRailEditorFrameOptions = {
 function clampLines(lines: string[], width: number): string[] {
 	const maxWidth = Math.max(0, width);
 	return lines.map((line) => truncateToWidth(line, maxWidth, ""));
-}
-
-function selectedRail(config: ZentuiConfig): string {
-	return resolveAccentRailGlyph(config);
 }
 
 function viewportLabel(
@@ -58,6 +57,7 @@ export function renderAccentRailEditorFrame({
 	width,
 	editorLines,
 	autocompleteLines = [],
+	paddingX = 0,
 	viewport = {},
 	rightStatus,
 	uiTheme,
@@ -68,12 +68,14 @@ export function renderAccentRailEditorFrame({
 	}
 
 	const contentWidth = width - ACCENT_RAIL_CHROME_WIDTH;
+	const padding = " ".repeat(paddingX);
+	const ownWidth = Math.max(0, contentWidth - 2 * paddingX);
 	const rail = renderStyleForSourceOrFallback(
 		uiTheme,
 		config.components.editor.colorSource,
 		componentColor(config, "editor", "rail"),
 		ACCENT_RAIL_FALLBACK,
-		selectedRail(config),
+		resolveEditorRailGlyph(config, "accent-rail"),
 	);
 	const above = config.components.editor.viewportIndicators
 		? viewportLabel("above", viewport.above)
@@ -83,13 +85,13 @@ export function renderAccentRailEditorFrame({
 		: undefined;
 	const quota = renderCodexQuota(codexQuota, uiTheme, config, "editor");
 	const status = rightStatus
-		? `${" ".repeat(Math.max(0, contentWidth - visibleWidth(rightStatus)))}${rightStatus}`
+		? `${padding}${" ".repeat(Math.max(0, ownWidth - visibleWidth(rightStatus)))}${rightStatus}`
 		: undefined;
 	const rows = [
-		...(above ? [above] : []),
+		...(above ? [`${padding}${above}`] : []),
 		...editorLines,
-		...(below ? [below] : []),
-		...(quota && visibleWidth(quota) <= contentWidth ? [quota] : []),
+		...(below ? [`${padding}${below}`] : []),
+		...(quota && visibleWidth(quota) <= ownWidth ? [`${padding}${quota}`] : []),
 		...(status ? [status] : []),
 	];
 	const transparent = config.components.editor.styles["accent-rail"].transparent;
@@ -100,10 +102,12 @@ export function renderAccentRailEditorFrame({
 		return `${railCell}${body}`;
 	});
 	const autocompleteSurface = renderCompletionRows({
-		lines: autocompleteLines,
+		lines: autocompleteLines.map((line) =>
+			replaceNativeSelectedPrefix(line, "") === line ? `${padding}${line}` : line,
+		),
 		width,
 		theme: uiTheme,
-		selectedPrefix: `${rail} `,
+		selectedPrefix: `${rail} ${padding}`,
 		ownedBackground: !transparent,
 	});
 

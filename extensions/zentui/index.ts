@@ -25,13 +25,16 @@ import {
 	type GitCommitConfig,
 	type GitMetricsConfig,
 	hasUnsupportedComponentStyle,
+	isBorderedEditorStyle,
 	type IconMode,
 	loadConfig,
 	type MinimalistEditorStylePatch,
 	migrateComponentSelections,
 	type PathDisplayConfig,
 	type PolishedCopyFriendlyEditorStyleConfig,
-	type PolishedEditorStyleConfig,
+	type PanelEditorStyle,
+	type PanelEditorStylePatch,
+	type PolishedEditorStylePatch,
 	type PolishedTuiConfig,
 	type SelectorBordersComponentConfig,
 	type SeparatorStyle,
@@ -48,6 +51,7 @@ import {
 	saveIconsModePatch,
 	saveMinimalistEditorStylePatch,
 	savePolishedCopyFriendlyEditorStylePatch,
+	savePanelEditorStylePatch,
 	savePolishedEditorStylePatch,
 	saveSelectorBordersComponentPatch,
 	saveStarshipFooterStylePatch,
@@ -89,6 +93,7 @@ import { LayeredEditorConsumer } from "./layered-editor.ts";
 import { LiveContextController } from "./live-context.ts";
 import { LiveMetadataController } from "./live-metadata.ts";
 import { editorHostReferences, liveMetadataDemand } from "./live-metadata-demand.ts";
+import type { MinimalistEditorMetadata } from "./minimalist-editor.ts";
 import { readPackageVersionResult } from "./package-version.ts";
 import { getComponentPreset } from "./presets.ts";
 import { projectDemand } from "./project-demand.ts";
@@ -123,7 +128,11 @@ import { PendingPreimages } from "./tool-display/pending.ts";
 import { renderTurnSummaryEntry } from "./turn-summary-entry.ts";
 import { TurnSummaryRateTracker } from "./turn-summary-rate.ts";
 import { editorWantsContext, PolishedEditor, WrappedPolishedEditor } from "./ui.ts";
-import { installUserMessageStyle, removeUserMessageStyle } from "./user-message.ts";
+import {
+	installUserMessageStyle,
+	noteLiveUserMessage,
+	removeUserMessageStyle,
+} from "./user-message.ts";
 import { AgentDurationClock, WorkingLineController } from "./working-line.ts";
 import { WorkingLineExtensionSegments } from "./working-line-extension-segments.ts";
 
@@ -300,6 +309,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	let minimalistProjectRoot: string | undefined;
 	const repositoryRoots = new RepositoryRootController();
 	let projectRefreshActive = false;
+	let projectDemandServed: ReadonlySet<string> = new Set();
 	let activeTuiContext: ExtensionContext | undefined;
 	const isOwnedEditorFactory = (factory: EditorFactory | undefined) =>
 		(factory as ZentuiEditorFactory | undefined)?.[ZENTUI_EDITOR_OWNER] === editorOwnerToken;
@@ -421,7 +431,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			return Boolean(
 				sessionLifecycle.isCurrent() &&
 				effectiveEditorEnabled() &&
-				currentConfig.components.editor.style !== "accent-rail" &&
+				isBorderedEditorStyle(currentConfig.components.editor.style) &&
 				visibleEditor()?.canEmbedWorkingLineBorder(),
 			);
 		},
@@ -482,6 +492,14 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			outputTokens: state.usageTotals.output,
 			cacheHitRate: state.usageTotals.latestCacheHitRate,
 			customVariables: customVariables.snapshot(),
+			cwd: ctx.cwd,
+			branch: state.branch,
+			dirty: state.dirty,
+			ahead: state.ahead,
+			behind: state.behind,
+			costLabel: state.costLabel,
+			agentDurationMs: getAgentDurationMs(),
+			agentActive: agentRunActive,
 		};
 	};
 	const getAgentDurationMs = () => agentDurationClock.elapsedMs();
@@ -697,9 +715,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		projectDemand(
 			currentConfig,
 			installedFooterReferences(),
-			effectiveEditorEnabled() &&
-				editorConsumerActive() &&
-				currentConfig.components.editor.style === "minimalist",
+			effectiveEditorEnabled() && editorConsumerActive()
+				? editorMetadataReferences(currentConfig)
+				: new Set(),
 		);
 
 	const needsProjectRefresh = () => getProjectDemand().active;
@@ -709,6 +727,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		stopRefreshInterval = () => {};
 		projectRefreshScheduler.stop();
 		projectRefreshActive = false;
+		projectDemandServed = new Set();
 		Object.assign(state, emptyGitStatus());
 		state.runtime = undefined;
 		state.packageVersion = undefined;
@@ -717,11 +736,18 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		repositoryRoots.reset();
 	};
 
-	const reconcileProjectRefresh = (ctx: ExtensionContext, force = false) => {
-		if (!sessionLifecycle.isCurrent() || !needsProjectRefresh()) {
+	const reconcileProjectRefresh = (ctx: ExtensionContext, requested = false) => {
+		const demand = getProjectDemand();
+		if (!sessionLifecycle.isCurrent() || !demand.active) {
 			stopProjectRefresh();
 			return;
 		}
+		const wanted = [...Object.entries(demand), ...Object.entries(demand.gitOptions)].flatMap(
+			([name, value]) => (value === true ? [name] : []),
+		);
+		// Something new on screen has no data yet, and polling may be off or half a minute away.
+		const force = requested || wanted.some((name) => !projectDemandServed.has(name));
+		projectDemandServed = new Set(wanted);
 		const activated = !projectRefreshActive;
 		if (activated) {
 			stopRefreshInterval = startProjectRefreshInterval(
@@ -800,9 +826,10 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			sessionLifecycle.isCurrent() &&
 			agentRunActive &&
 			agentDurationClock.isActive() &&
-			minimalistDecorationActive() &&
 			effectiveEditorEnabled() &&
-			currentConfig.components.editor.style === "minimalist" &&
+			(currentConfig.components.editor.style === "minimalist"
+				? minimalistDecorationActive()
+				: visibleEditor()?.isMetadataDecorated() === true) &&
 			editorMetadataReferences(currentConfig).has("turn_duration");
 		if (!needed) {
 			stopMinimalistDurationUpdates();
@@ -1035,6 +1062,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		if (isVisibleEditor(editor, generation)) {
 			customVariables.reconcile();
 			reconcileLiveMetadata();
+			reconcileAgentTimer();
 		}
 	};
 
@@ -1073,6 +1101,24 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		}
 	};
 
+	/** Minimalist's own metadata; the other styles only need the Working line from here. */
+	const getMinimalistMeta = (
+		ctx: ExtensionContext,
+		workingLineFrame: string | undefined,
+	): MinimalistEditorMetadata => {
+		if (currentConfig.components.editor.style !== "minimalist")
+			return { cwd: "", workingLineFrame };
+		const { providerLabel, ...meta } = getEditorMeta(ctx);
+		return {
+			...meta,
+			cwd: ctx.cwd,
+			provider: providerLabel,
+			projectRoot: minimalistProjectRoot,
+			thinkingLevel: getThinkingLevel(),
+			workingLineFrame,
+		};
+	};
+
 	const makeEditorFactory = (
 		ctx: ExtensionContext,
 		baseFactory: EditorFactory | undefined,
@@ -1088,39 +1134,8 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				getCurrentConfig,
 				() => getEditorMeta(activeTuiContext ?? ctx),
 				getThinkingLevel,
-				() => {
-					if (host.liveModel) syncModelState(state, (activeTuiContext ?? ctx).model);
-					const workingLineFrame = editorWorkingLineFrame(editor, generation);
-					if (currentConfig.components.editor.style !== "minimalist") {
-						return { cwd: "", workingLineFrame };
-					}
-					return {
-						codexQuota: getEditorQuota(),
-						cwd: (activeTuiContext ?? ctx).cwd,
-						projectRoot: minimalistProjectRoot,
-						branch: state.branch,
-						dirty: state.dirty,
-						ahead: state.ahead,
-						behind: state.behind,
-						costLabel: state.costLabel,
-						customVariables: customVariables.snapshot(),
-						modelId: state.modelId,
-						modelName: state.modelName,
-						provider: state.providerLabel,
-						inputTokens: state.usageTotals.input,
-						outputTokens: state.usageTotals.output,
-						modelLabel: modelLabelFor(state, currentConfig.components.editor.modelLabel),
-						thinkingLevel: getThinkingLevel(),
-						fastMode: host.getFastMode?.(activeTuiContext ?? ctx),
-						hostTemplateValues: getEditorHostTemplateValues(activeTuiContext ?? ctx),
-						...getEditorContextMetadata(activeTuiContext ?? ctx),
-						cacheHitRate: state.usageTotals.latestCacheHitRate,
-						sessionName: (activeTuiContext ?? ctx).sessionManager.getSessionName() ?? "",
-						agentDurationMs: getAgentDurationMs(),
-						agentActive: agentRunActive,
-						workingLineFrame,
-					};
-				},
+				() =>
+					getMinimalistMeta(activeTuiContext ?? ctx, editorWorkingLineFrame(editor, generation)),
 				(active) => {
 					if (isVisibleEditor(editor, generation)) setMinimalistDecorationActive(active, editor);
 				},
@@ -1150,39 +1165,8 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				getCurrentConfig,
 				() => getEditorMeta(activeTuiContext ?? ctx),
 				getThinkingLevel,
-				() => {
-					if (host.liveModel) syncModelState(state, (activeTuiContext ?? ctx).model);
-					const workingLineFrame = editorWorkingLineFrame(editor, generation);
-					if (currentConfig.components.editor.style !== "minimalist") {
-						return { cwd: "", workingLineFrame };
-					}
-					return {
-						codexQuota: getEditorQuota(),
-						cwd: (activeTuiContext ?? ctx).cwd,
-						projectRoot: minimalistProjectRoot,
-						branch: state.branch,
-						dirty: state.dirty,
-						ahead: state.ahead,
-						behind: state.behind,
-						costLabel: state.costLabel,
-						customVariables: customVariables.snapshot(),
-						modelId: state.modelId,
-						modelName: state.modelName,
-						provider: state.providerLabel,
-						inputTokens: state.usageTotals.input,
-						outputTokens: state.usageTotals.output,
-						modelLabel: modelLabelFor(state, currentConfig.components.editor.modelLabel),
-						thinkingLevel: getThinkingLevel(),
-						fastMode: host.getFastMode?.(activeTuiContext ?? ctx),
-						hostTemplateValues: getEditorHostTemplateValues(activeTuiContext ?? ctx),
-						...getEditorContextMetadata(activeTuiContext ?? ctx),
-						cacheHitRate: state.usageTotals.latestCacheHitRate,
-						sessionName: (activeTuiContext ?? ctx).sessionManager.getSessionName() ?? "",
-						agentDurationMs: getAgentDurationMs(),
-						agentActive: agentRunActive,
-						workingLineFrame,
-					};
-				},
+				() =>
+					getMinimalistMeta(activeTuiContext ?? ctx, editorWorkingLineFrame(editor, generation)),
 				(active) => {
 					if (isVisibleEditor(editor, generation)) setMinimalistDecorationActive(active, editor);
 				},
@@ -1656,6 +1640,13 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		scheduleEditorReconciliation(ctx);
 	});
 
+	/** Other templates can show data nothing collected before. */
+	const reconcileEditorTemplates = (ctx: ExtensionContext) => {
+		customVariables.reconcile();
+		reconcileProjectRefresh(ctx, true);
+		reconcileAgentTimer();
+	};
+
 	registerZentuiSettingsCommand(pi, {
 		sessionLifecycle,
 		skinOnly: host.skinOnly,
@@ -1744,8 +1735,15 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				reason: result && !result.ok ? result.reason : undefined,
 			};
 		},
-		setPolished(patch: Partial<PolishedEditorStyleConfig>, ctx: ExtensionContext) {
+		setPolished(patch: PolishedEditorStylePatch, ctx: ExtensionContext) {
 			currentConfig = scopeConfig(savePolishedEditorStylePatch(patch));
+			if (patch.formats !== undefined) reconcileEditorTemplates(ctx);
+			syncFooterUsage(ctx);
+			refresh();
+		},
+		setPanelEditor(style: PanelEditorStyle, patch: PanelEditorStylePatch, ctx: ExtensionContext) {
+			currentConfig = scopeConfig(savePanelEditorStylePatch(style, patch));
+			if (patch.formats !== undefined) reconcileEditorTemplates(ctx);
 			syncFooterUsage(ctx);
 			refresh();
 		},
@@ -1929,7 +1927,11 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		refreshInteractiveState(ctx, true);
 	};
 
-	if (!host.skinOnly) pi.on("message_start", (event) => thinkingExperimental.beginMessage(event));
+	if (!host.skinOnly)
+		pi.on("message_start", (event) => {
+			noteLiveUserMessage(event.message);
+			thinkingExperimental.beginMessage(event);
+		});
 
 	pi.on("agent_start", (event, ctx) => {
 		liveContext.clear();

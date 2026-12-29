@@ -1,24 +1,38 @@
 import {
 	FOOTER_FORMAT_ALIASES,
 	FOOTER_FORMAT_VARIABLES,
-	OPENCODE_FORMAT_VARIABLES,
+	isRailEditorStyle,
 	type TemplateVariableConfig,
 	type ZentuiConfig,
 } from "./config.ts";
 import { normalizeTemplateVariables } from "./custom-variable-format.ts";
+import { editorPositionReferences, editorTemplateVariables } from "./editor-templates.ts";
 import { compiledFooterFormat } from "./footer-format.ts";
 import {
 	minimalistDemandsCustomVariable,
 	minimalistTemplateReferences,
+	normalizeMinimalistVariables,
 } from "./minimalist-template.ts";
 
-/** Configuration demand only; callers separately prove current surface ownership. */
+/**
+ * Built-in variables the editor shows. An alias with the same name wins, so it needs no built-in data.
+ * Configuration demand only; callers separately prove current surface ownership.
+ */
 export function editorMetadataReferences(config: ZentuiConfig): ReadonlySet<string> {
 	const editor = config.components.editor;
 	if (!editor.enabled) return new Set();
-	if (editor.style === "minimalist") return minimalistTemplateReferences(editor.styles.minimalist);
-	if (editor.style === "accent-rail") return new Set(editor.codexQuota ? ["codex_quota"] : []);
-	return new Set(compiledFooterFormat(editor.styles[editor.style].metadataFormat).references);
+	if (isRailEditorStyle(editor.style)) return new Set(editor.codexQuota ? ["codex_quota"] : []);
+	const [references, aliases] =
+		editor.style === "minimalist"
+			? [
+					minimalistTemplateReferences(editor.styles.minimalist),
+					normalizeMinimalistVariables(editor.styles.minimalist.variables),
+				]
+			: [
+					editorPositionReferences(config, editor.style),
+					editorTemplateVariables(config, editor.style).variables,
+				];
+	return new Set([...references].filter((name) => !Object.hasOwn(aliases, name)));
 }
 
 function demands(
@@ -34,14 +48,13 @@ function demands(
 
 export function editorDemandsCustomVariable(config: ZentuiConfig, key?: string): boolean {
 	const editor = config.components.editor;
-	if (!editor.enabled || editor.style === "accent-rail") return false;
+	if (!editor.enabled || isRailEditorStyle(editor.style)) return false;
 	if (editor.style === "minimalist")
 		return minimalistDemandsCustomVariable(editor.styles.minimalist, key);
-	return demands(
-		editor.styles[editor.style],
-		editorMetadataReferences(config),
-		OPENCODE_FORMAT_VARIABLES,
-		key,
+	const references = editorPositionReferences(config, editor.style);
+	if (references.has("extensions")) return true;
+	return Object.entries(editorTemplateVariables(config, editor.style).variables).some(
+		([name, target]) => references.has(name) && (key === undefined || key === target),
 	);
 }
 

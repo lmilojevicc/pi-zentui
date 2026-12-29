@@ -1165,7 +1165,13 @@ describe("working-line owned editor border integration", () => {
 		vi.useRealTimers();
 	});
 
-	it.each(["minimalist", "opencode", "opencode-copy-friendly", "accent-rail"] as const)(
+	it.each([
+		"minimalist",
+		"opencode",
+		"opencode-copy-friendly",
+		"accent-rail",
+		"double-rail",
+	] as const)(
 		"uses fresh Working defaults with %s and releases all owned timers",
 		async (style) => {
 			runtime.freshWorkingDefaults = true;
@@ -1186,7 +1192,7 @@ describe("working-line owned editor border integration", () => {
 				h.editor.setText("retained draft");
 				const rows = h.render();
 				expect(capability(handlers).active).toBe(true);
-				if (style === "accent-rail") {
+				if (style.endsWith("-rail")) {
 					const indicator = h.calls.findLast(([name]) => name === "indicator")?.[1] as
 						| { frames?: string[] }
 						| undefined;
@@ -1201,7 +1207,7 @@ describe("working-line owned editor border integration", () => {
 				expect(h.editor.getText()).toBe("retained draft");
 				expect(config.components.workingLine.placement).toBe("border");
 				await emit(handlers, "agent_end", h.ctx);
-				if (style !== "accent-rail") expect(h.visible).toHaveBeenLastCalledWith(true);
+				if (!style.endsWith("-rail")) expect(h.visible).toHaveBeenLastCalledWith(true);
 			} finally {
 				await emit(handlers, "session_shutdown", h.ctx);
 			}
@@ -1327,12 +1333,13 @@ describe("working-line owned editor border integration", () => {
 		expect(actions.getConfig().components.editor).toEqual(editor);
 		for (const style of [
 			"accent-rail",
+			"double-rail",
 			"opencode",
 			"opencode-copy-friendly",
 			"minimalist",
 		] as const) {
 			actions.setEditorComponent({ style }, ctx);
-			if (style === "accent-rail") {
+			if (style.endsWith("-rail")) {
 				expect(h.visible).toHaveBeenLastCalledWith(true);
 				expect(h.render().join("\n")).not.toContain("Stable");
 			} else {

@@ -7,7 +7,9 @@ import type {
 	ThinkingStepsMode,
 } from "./config.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
+import { paintDraft } from "./live-markdown.ts";
 import { renderMinimalistFrame } from "./minimalist-editor.ts";
+import { isPanelStyle, panelEditorRows, renderPanelEditor } from "./panel-editor.ts";
 import { safeThemeFg } from "./style.ts";
 import { ThinkingLook } from "./thinking-looks.ts";
 import { formatThinkingStatus, thinkingStatusLabels } from "./thinking-status.ts";
@@ -17,6 +19,7 @@ import { makeMarkdownTheme, renderUserMessageStyle } from "./user-message-styles
 export const SETTINGS_PREVIEW_MAX_WIDTH = 72;
 export const SETTINGS_PREVIEW_MAX_ROWS = 10;
 export const EDITOR_PREVIEW_INPUT = "Explain this change safely.";
+export const LIVE_MARKDOWN_PREVIEW_INPUT = "Explain **this change** in `session.ts`.";
 export const USER_MESSAGE_PREVIEW_MARKDOWN = "Please review **this change** safely.";
 export const THINKING_STEPS_PREVIEW_MARKDOWN = [
 	"**Finding the session loader**",
@@ -97,13 +100,18 @@ export function renderEditorSettingsPreview(
 	const modelName = editor.codexQuota ? "GPT-5.4" : "Sonnet 4";
 	const modelLabel = editor.modelLabel === "name" ? modelName : modelId;
 	const codexQuota = editor.codexQuota ? { fiveHour: 80, week: 60 } : undefined;
-	const editorLines = [EDITOR_PREVIEW_INPUT];
+	const input = editor.liveMarkdown ? LIVE_MARKDOWN_PREVIEW_INPUT : EDITOR_PREVIEW_INPUT;
+	const editorLines = editor.liveMarkdown
+		? [...paintDraft([input], { getText: () => input }, theme)]
+		: [input];
 	const autocompleteLines = [
 		safeThemeFg(theme, "accent", "→ settings     Open settings"),
 		"  files        Search files",
 		safeThemeFg(theme, "muted", "  (1/47)"),
 	];
-	const viewport = editor.viewportIndicators ? { above: "2", below: "3" } : undefined;
+	// Hidden rows would open Flex's strip, and its one-line form is what sets it apart.
+	const viewport =
+		editor.viewportIndicators && editor.style !== "flex" ? { above: "2", below: "3" } : undefined;
 	let frame: string[];
 	if (editor.style === "accent-rail") {
 		frame = renderAccentRailEditorFrame({
@@ -120,7 +128,7 @@ export function renderEditorSettingsPreview(
 			width: previewWidth,
 			editorLines,
 			viewport,
-			inputText: EDITOR_PREVIEW_INPUT,
+			inputText: input,
 			metadata: {
 				codexQuota,
 				cwd: "/workspace/zentui/src",
@@ -144,10 +152,9 @@ export function renderEditorSettingsPreview(
 			borderColor,
 		});
 	} else {
-		frame = renderPolishedEditorFrame({
+		const options = {
 			width: previewWidth,
 			editorLines,
-			autocompleteLines,
 			viewport,
 			uiTheme: theme,
 			config: safeConfig,
@@ -158,10 +165,25 @@ export function renderEditorSettingsPreview(
 				modelName,
 				providerLabel: editor.codexQuota ? "OpenAI Codex" : "Anthropic",
 				sessionName: "Preview",
+				cwd: "/workspace/zentui/src",
+				branch: "feat/settings-previews",
+				dirty: true,
+				ahead: 2,
+				behind: 1,
+				costLabel: "$.12",
+				contextPercent: 75,
+				contextWindow: 372_000,
+				agentDurationMs: 12_000,
 			},
 			thinkingLevel: "high",
 			borderColor,
-		});
+		};
+		if (isPanelStyle(editor.style)) {
+			// The menu would push the panel out of the preview.
+			frame = panelEditorRows(renderPanelEditor(options)).lines;
+		} else {
+			frame = renderPolishedEditorFrame({ ...options, autocompleteLines });
+		}
 	}
 	return boundedRows(frame, previewWidth);
 }
@@ -175,7 +197,13 @@ export function renderUserMessageSettingsPreview(
 	const previewWidth = Math.max(0, Math.min(SETTINGS_PREVIEW_MAX_WIDTH, width));
 	if (previewWidth <= 0) return [];
 	const safeConfig = previewConfig(config);
-	const frame = renderUserMessageStyle({ text, width: previewWidth, theme, config: safeConfig });
+	const frame = renderUserMessageStyle({
+		text,
+		width: previewWidth,
+		theme,
+		config: safeConfig,
+		time: "14:32",
+	});
 	return boundedRows(frame, previewWidth);
 }
 

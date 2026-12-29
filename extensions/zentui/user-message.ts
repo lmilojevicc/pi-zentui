@@ -30,10 +30,48 @@ type UserMessageRenderCache = {
 	width: number;
 	theme?: Theme;
 	configKey: string;
+	time?: string;
 	renderedLines: string[];
 };
 
 const userMessageRenderCache = new WeakMap<object, UserMessageRenderCache>();
+
+/** How long after its event a live message must be drawn to be recognized as that message. */
+const LIVE_MESSAGE_MS = 5_000;
+const liveTimes = new WeakMap<object, number | undefined>();
+let lastLiveMessage = Number.NEGATIVE_INFINITY;
+
+/** Pi reports a message just before it draws it, which is the only link between the two. */
+export function noteLiveUserMessage(message: unknown): void {
+	if (isRecord(message) && message.role === "user") lastLiveMessage = Date.now();
+}
+
+/**
+ * When a message was sent. Pi stamps messages it restores from a session and leaves the field empty
+ * on a live one, so that one takes the time of its event. A live message first drawn much later,
+ * because styling was off until then, gets no time instead of a wrong one.
+ */
+function messageTime(instance: Record<string, unknown>): string | undefined {
+	try {
+		if (!Object.hasOwn(instance, "timestamp")) return undefined;
+		const stamp = instance.timestamp;
+		if (stamp === undefined && !liveTimes.has(instance)) {
+			const age = Date.now() - lastLiveMessage;
+			liveTimes.set(instance, age >= 0 && age <= LIVE_MESSAGE_MS ? lastLiveMessage : undefined);
+		}
+		const date = new Date(
+			typeof stamp === "string" || typeof stamp === "number"
+				? stamp
+				: (liveTimes.get(instance) ?? Number.NaN),
+		);
+		if (Number.isNaN(date.getTime())) return undefined;
+		return [date.getHours(), date.getMinutes()]
+			.map((part) => String(part).padStart(2, "0"))
+			.join(":");
+	} catch {
+		return undefined;
+	}
+}
 
 function isObject(value: unknown): value is object {
 	return (typeof value === "object" && value !== null) || typeof value === "function";
@@ -248,6 +286,7 @@ function renderZentuiUserMessage(
 	if (!native) return undefined;
 	const text = native.text;
 	const configKey = userMessageStyleCacheKey(config);
+	const time = messageTime(instance);
 	const cached = userMessageRenderCache.get(instance);
 	if (
 		cached?.markdown === native.renderer &&
@@ -255,6 +294,7 @@ function renderZentuiUserMessage(
 		cached.width === width &&
 		cached.theme === theme &&
 		cached.configKey === configKey &&
+		cached.time === time &&
 		cached.renderedLines
 	) {
 		return cached.renderedLines;
@@ -266,6 +306,7 @@ function renderZentuiUserMessage(
 		width,
 		theme,
 		config,
+		time,
 	});
 	userMessageRenderCache.set(instance, {
 		markdown: native.renderer,
@@ -273,6 +314,7 @@ function renderZentuiUserMessage(
 		width,
 		theme,
 		configKey,
+		time,
 		renderedLines: lines,
 	});
 	return lines;
