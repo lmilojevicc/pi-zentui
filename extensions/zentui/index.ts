@@ -244,7 +244,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	// reloaded synchronously on session_start. No execution registration is replaced.
 	if (!host.skinOnly) toolDisplay.install();
 	const terminalColorQuery = createTerminalColorQuery();
-	// Asked again before each run: terminals don't report every theme change.
+	// Asked again when the user submits a message, because terminals don't report every theme change.
+	// Not on agent_start: a run can start while an external editor owns the terminal, which would
+	// then receive the replies as typed text.
 	const refreshTerminalColors = (ctx: ExtensionContext) => {
 		if (!host.skinOnly && isTuiContext(ctx) && currentConfig.components.toolDisplay.enabled)
 			terminalColorQuery.refresh(ctx);
@@ -1797,8 +1799,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			return thinkingExperimental.reconcile();
 		},
 		getToolDisplayStatus: () => toolDisplay.status(),
-		setToolDisplayComponent(patch, _ctx) {
+		setToolDisplayComponent(patch, ctx) {
 			currentConfig = scopeConfig(saveToolDisplayComponentPatch(patch));
+			if (patch.enabled) refreshTerminalColors(ctx);
 			toolDisplay.clearPending();
 			const status = toolDisplay.status();
 			return { applied: true, reason: status.reason };
@@ -1941,8 +1944,11 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 
 	if (!host.skinOnly) pi.on("message_start", (event) => thinkingExperimental.beginMessage(event));
 
+	pi.on("input", (event, ctx) => {
+		if (event.source === "interactive") refreshTerminalColors(ctx);
+	});
+
 	pi.on("agent_start", (event, ctx) => {
-		refreshTerminalColors(ctx);
 		liveContext.clear();
 		const { interactionStarted } = interactionMetrics.agentStart();
 		liveMetadata.startAgent(interactionStarted);
