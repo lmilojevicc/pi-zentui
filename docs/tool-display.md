@@ -143,6 +143,11 @@ Auto diffs are split side by side above the threshold. Narrow panes fall back to
 compact, or summary diffs even with split selected. Diffs wrap or clip long lines and say
 when they leave something out. Their colors come from the current Pi theme.
 
+When the Pi theme's added and removed colors are terminal colors (ANSI 0-15), diff backgrounds
+are mixed from the colors your terminal reports, so they follow its theme, dark or light. Zentui
+asks at session start and when you send a message. Themes with RGB colors, and terminals that do not
+answer, keep the standard backgrounds.
+
 Live write/edit preimages are bounded, workspace-scoped best-effort previews.
 Symlinks, external, binary, special, unreadable, or oversized files are rejected.
 While arguments stream or a preimage is unavailable, the running call shows

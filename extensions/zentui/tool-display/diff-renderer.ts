@@ -57,6 +57,7 @@ import {
 	type ExpandKeyConfig,
 	type ToolDisplayConfig,
 } from "./types.ts";
+import { terminalColors, terminalColorsRevision } from "./terminal-colors.ts";
 
 interface DiffTheme {
 	fg(color: string, text: string): string;
@@ -158,6 +159,12 @@ const ADD_INLINE_EMPHASIS_MIX_RATIO = 0.26;
 const REMOVE_INLINE_EMPHASIS_MIX_RATIO = 0.26;
 const ADDITION_TINT_TARGET: RgbColor = { r: 84, g: 190, b: 118 };
 const DELETION_TINT_TARGET: RgbColor = { r: 232, g: 95, b: 122 };
+// Rows mixed from the terminal's own colors: a plain tint of the added or removed color over the
+// background, stronger on dark backgrounds, where it is harder to see.
+const TERMINAL_MIX_RATIO = {
+	dark: { row: 0.22, emphasis: 0.31 },
+	light: { row: 0.14, emphasis: 0.28 },
+};
 const ANSI_BG_RESET = "\x1b[49m";
 const DIFF_WIDTH_OPS = {
 	measure: visibleWidth,
@@ -1136,6 +1143,36 @@ function parseAnsiColorCode(ansi: string | undefined): RgbColor | null {
 	return null;
 }
 
+/** The palette index (0-255) an SGR color selects, or undefined for RGB and default colors. */
+function ansiPaletteIndex(ansi: string | undefined): number | undefined {
+	const extended = /\x1b\[(?:3|4)8;5;(\d{1,3})m/.exec(ansi ?? "");
+	if (extended) return Number.parseInt(extended[1] ?? "0", 10);
+	const basic = /\x1b\[(\d{2,3})m/.exec(ansi ?? "");
+	const code = Number.parseInt(basic?.[1] ?? "", 10);
+	if ((code >= 30 && code <= 37) || (code >= 40 && code <= 47)) return code % 10;
+	if ((code >= 90 && code <= 97) || (code >= 100 && code <= 107)) return (code % 10) + 8;
+	return undefined;
+}
+
+/**
+ * Diff backgrounds for themes whose added and removed colors are ANSI colors. Only the terminal
+ * knows how those look, so this needs its reported colors.
+ */
+function resolveTerminalDiffPalette(theme: DiffTheme): DiffPalette | undefined {
+	const { background, palette } = terminalColors();
+	const added = palette?.[ansiPaletteIndex(readThemeAnsi(theme, "fg", "toolDiffAdded")) ?? -1];
+	const removed = palette?.[ansiPaletteIndex(readThemeAnsi(theme, "fg", "toolDiffRemoved")) ?? -1];
+	if (!background || !added || !removed) return undefined;
+	const luma = 0.299 * background.r + 0.587 * background.g + 0.114 * background.b;
+	const ratio = luma > 127 ? TERMINAL_MIX_RATIO.light : TERMINAL_MIX_RATIO.dark;
+	return {
+		addRowBgAnsi: rgbToBgAnsi(mixRgb(background, added, ratio.row)),
+		removeRowBgAnsi: rgbToBgAnsi(mixRgb(background, removed, ratio.row)),
+		addEmphasisBgAnsi: rgbToBgAnsi(mixRgb(background, added, ratio.emphasis)),
+		removeEmphasisBgAnsi: rgbToBgAnsi(mixRgb(background, removed, ratio.emphasis)),
+	};
+}
+
 function rgbToBgAnsi(color: RgbColor): string {
 	const r = Math.max(0, Math.min(255, Math.round(color.r)));
 	const g = Math.max(0, Math.min(255, Math.round(color.g)));
@@ -1209,6 +1246,8 @@ function resolveContainerBackgroundAnsi(theme: DiffTheme): string | undefined {
 }
 
 function resolveDiffPalette(theme: DiffTheme): DiffPalette {
+	const terminalPalette = resolveTerminalDiffPalette(theme);
+	if (terminalPalette) return terminalPalette;
 	const baseBg = parseAnsiColorCode(readThemeAnsi(theme, "bg", "toolSuccessBg")) ??
 		parseAnsiColorCode(readThemeAnsi(theme, "bg", "toolPendingBg")) ??
 		parseAnsiColorCode(readThemeAnsi(theme, "bg", "userMessageBg")) ?? { r: 32, g: 35, b: 42 };
@@ -2351,11 +2390,13 @@ function createDiffRenderCache() {
 	let cachedExpanded: boolean | undefined;
 	let cachedMode: DiffPresentationMode | undefined;
 	let cachedLines: string[] | undefined;
+	let cachedColors = terminalColorsRevision();
 
 	return {
 		get(width: number, expanded: boolean, mode: DiffPresentationMode): string[] | undefined {
 			if (
 				cachedLines &&
+				cachedColors === terminalColorsRevision() &&
 				cachedWidth === width &&
 				cachedExpanded === expanded &&
 				cachedMode === mode
@@ -2369,6 +2410,7 @@ function createDiffRenderCache() {
 			cachedExpanded = expanded;
 			cachedMode = mode;
 			cachedLines = lines;
+			cachedColors = terminalColorsRevision();
 			return lines;
 		},
 		invalidate(): void {
@@ -2428,7 +2470,7 @@ export function renderEditDiffResult(
 		options.expanded === true &&
 		parsed.entries.some((entry) => entry.kind === "line" && !!entry.hashlineAnchorContent);
 	const lineNumberWidth = getLineNumberWidth(parsed.entries, showHashlineAnchors);
-	const palette = resolveDiffPalette(theme);
+	let palette = resolveDiffPalette(theme);
 	const containerBgAnsi = resolveContainerBackgroundAnsi(theme);
 	const language = resolveLanguageFromPath(options.filePath);
 	const highlightLine = options.highlighter
@@ -2447,6 +2489,7 @@ export function renderEditDiffResult(
 			if (cached) {
 				return cached;
 			}
+			palette = resolveDiffPalette(theme);
 
 			if (mode === "summary") {
 				return cache.set(
@@ -2810,7 +2853,7 @@ export function renderWriteDiffResult(
 	const overwriteGuard = hasComparablePrevious
 		? resolveWriteOverwriteGuard(previousLines, lines)
 		: undefined;
-	const palette = resolveDiffPalette(theme);
+	let palette = resolveDiffPalette(theme);
 	const containerBgAnsi = resolveContainerBackgroundAnsi(theme);
 	const language = resolveLanguageFromPath(filePath);
 	const highlightLine = options.highlighter
@@ -2850,6 +2893,7 @@ export function renderWriteDiffResult(
 			if (cached) {
 				return cached;
 			}
+			palette = resolveDiffPalette(theme);
 
 			const header = renderWriteHeader(
 				options.fileExistedBeforeWrite === true,
