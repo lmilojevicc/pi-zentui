@@ -1,60 +1,80 @@
 import {
 	type EditorComponentConfig,
+	type EditorStyle,
 	type FooterComponentConfig,
 	hasUnsupportedComponentStyle,
+	type SlabMessageOptions,
 	type UserMessagesComponentConfig,
+	type UserMessageStyle,
 	type ZentuiConfig,
 } from "./config.ts";
 
-export type PresetId = "opencode" | "opencode-copy-friendly" | "rail" | "minimalist";
+export type PresetId =
+	| "opencode-filled"
+	| "opencode"
+	| "opencode-copy-friendly"
+	| "slab"
+	| "flex"
+	| "chips"
+	| "rail"
+	| "double-rail"
+	| "minimalist";
 export type ComponentPreset = Readonly<{
 	id: PresetId;
 	label: string;
 	components: Readonly<{
 		editor: Readonly<Pick<EditorComponentConfig, "enabled" | "style">>;
 		footer: Readonly<Pick<FooterComponentConfig, "style">>;
-		userMessages: Readonly<
-			Pick<UserMessagesComponentConfig, "enabled"> &
-				Partial<Pick<UserMessagesComponentConfig, "style">>
-		>;
+		userMessages: Readonly<Pick<UserMessagesComponentConfig, "enabled" | "style">> & {
+			/** Only with the Slab style, whose padding is part of the look. */
+			readonly styles?: Readonly<{ slab: Readonly<SlabMessageOptions> }>;
+		};
 	}>;
 }>;
 
+const slabMessages = (padded: boolean) =>
+	({ enabled: true, style: "slab", styles: { slab: { padded } } }) as const;
+
+/** An editor with the messages that look like it, above the Starship Footer. */
+function pair(
+	id: PresetId,
+	label: string,
+	editor: EditorStyle,
+	messages: UserMessageStyle,
+): ComponentPreset {
+	return {
+		id,
+		label,
+		components: {
+			editor: { enabled: true, style: editor },
+			footer: { style: "starship" },
+			userMessages: messages === "slab" ? slabMessages(false) : { enabled: true, style: messages },
+		},
+	};
+}
+
 export const componentPresets: readonly ComponentPreset[] = [
-	{
-		id: "opencode",
-		label: "Opencode",
-		components: {
-			editor: { enabled: true, style: "opencode" },
-			footer: { style: "starship" },
-			userMessages: { enabled: true, style: "framed" },
-		},
-	},
-	{
-		id: "opencode-copy-friendly",
-		label: "Opencode (copy-friendly)",
-		components: {
-			editor: { enabled: true, style: "opencode-copy-friendly" },
-			footer: { style: "starship" },
-			userMessages: { enabled: true, style: "framed-copy-friendly" },
-		},
-	},
-	{
-		id: "rail",
-		label: "Rail",
-		components: {
-			editor: { enabled: true, style: "accent-rail" },
-			footer: { style: "starship" },
-			userMessages: { enabled: true, style: "compact" },
-		},
-	},
+	pair("opencode-filled", "OpenCode", "opencode-filled", "opencode-filled"),
+	pair("opencode", "OpenCode Outline", "opencode", "framed"),
+	pair(
+		"opencode-copy-friendly",
+		"OpenCode Outline (copy-friendly)",
+		"opencode-copy-friendly",
+		"framed-copy-friendly",
+	),
+	pair("slab", "Slab", "slab", "slab"),
+	pair("flex", "Flex", "flex", "slab"),
+	pair("chips", "Chips", "chips", "slab"),
+	pair("rail", "Accent Rail", "accent-rail", "compact"),
+	pair("double-rail", "Double rail", "double-rail", "slab"),
 	{
 		id: "minimalist",
 		label: "Minimalist",
 		components: {
 			editor: { enabled: true, style: "minimalist" },
 			footer: { style: "hidden" },
-			userMessages: { enabled: false },
+			// Like Pi's own messages, plus the time.
+			userMessages: slabMessages(true),
 		},
 	},
 ];
@@ -63,15 +83,20 @@ export function getComponentPreset(id: string): ComponentPreset | undefined {
 	return componentPresets.find((preset) => preset.id === id);
 }
 
-/** Match configured selections, not live ownership or dormant style options. */
+/** Match configured selections, not live ownership or options a preset does not list. */
 export function matchingComponentPreset(config: ZentuiConfig): ComponentPreset | undefined {
-	return componentPresets.find(({ components }) =>
-		(["editor", "footer", "userMessages"] as const).every((owner) => {
-			const selection = components[owner];
-			if ("style" in selection && hasUnsupportedComponentStyle(config, owner)) return false;
-			return Object.entries(selection).every(
-				([key, value]) => config.components[owner][key as keyof typeof selection] === value,
-			);
-		}),
-	);
+	const { editor, footer, userMessages } = config.components;
+	const owners = ["editor", "footer", "userMessages"] as const;
+	if (owners.some((owner) => hasUnsupportedComponentStyle(config, owner))) return undefined;
+	return componentPresets.find(({ components: preset }) => {
+		const slab = preset.userMessages.styles?.slab;
+		return (
+			editor.enabled === preset.editor.enabled &&
+			editor.style === preset.editor.style &&
+			footer.style === preset.footer.style &&
+			userMessages.enabled === preset.userMessages.enabled &&
+			userMessages.style === preset.userMessages.style &&
+			(!slab || userMessages.styles.slab.padded === slab.padded)
+		);
+	});
 }

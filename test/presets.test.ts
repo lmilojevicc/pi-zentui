@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig, mergeConfig } from "../extensions/zentui/config";
+import { defaultConfig, EDITOR_STYLES, mergeConfig } from "../extensions/zentui/config";
 import {
 	componentPresets,
 	getComponentPreset,
@@ -7,44 +7,36 @@ import {
 } from "../extensions/zentui/presets";
 
 describe("component presets", () => {
-	it("defines exactly the four selection-only maps", () => {
-		expect(componentPresets.map(({ id, components }) => ({ id, components }))).toEqual([
-			{
-				id: "opencode",
-				components: {
-					editor: { enabled: true, style: "opencode" },
-					footer: { style: "starship" },
-					userMessages: { enabled: true, style: "framed" },
-				},
-			},
-			{
-				id: "opencode-copy-friendly",
-				components: {
-					editor: { enabled: true, style: "opencode-copy-friendly" },
-					footer: { style: "starship" },
-					userMessages: { enabled: true, style: "framed-copy-friendly" },
-				},
-			},
-			{
-				id: "rail",
-				components: {
-					editor: { enabled: true, style: "accent-rail" },
-					footer: { style: "starship" },
-					userMessages: { enabled: true, style: "compact" },
-				},
-			},
-			{
-				id: "minimalist",
-				components: {
-					editor: { enabled: true, style: "minimalist" },
-					footer: { style: "hidden" },
-					userMessages: { enabled: false },
-				},
-			},
+	it("pairs every editor style with its messages and touches nothing else", () => {
+		const pairs = componentPresets.map(({ id, label, components: { editor, ...rest } }) => {
+			const { footer, userMessages, ...others } = rest;
+			expect(others).toEqual({});
+			expect(editor.enabled).toBe(true);
+			return [id, label, editor.style, footer.style, userMessages];
+		});
+		const messages = (style: string) => ({ enabled: true, style });
+		const slab = (padded: boolean) => ({ ...messages("slab"), styles: { slab: { padded } } });
+		expect(pairs).toEqual([
+			["opencode-filled", "OpenCode", "opencode-filled", "starship", messages("opencode-filled")],
+			["opencode", "OpenCode Outline", "opencode", "starship", messages("framed")],
+			[
+				"opencode-copy-friendly",
+				"OpenCode Outline (copy-friendly)",
+				"opencode-copy-friendly",
+				"starship",
+				messages("framed-copy-friendly"),
+			],
+			["slab", "Slab", "slab", "starship", slab(false)],
+			["flex", "Flex", "flex", "starship", slab(false)],
+			["chips", "Chips", "chips", "starship", slab(false)],
+			["rail", "Accent Rail", "accent-rail", "starship", messages("compact")],
+			["double-rail", "Double rail", "double-rail", "starship", slab(false)],
+			["minimalist", "Minimalist", "minimalist", "hidden", slab(true)],
 		]);
+		expect(new Set(pairs.map(([, , style]) => style))).toEqual(new Set(EDITOR_STYLES));
 	});
 
-	it("leaves defaults unchanged and matching Opencode", () => {
+	it("leaves defaults unchanged and matching OpenCode Outline", () => {
 		expect(matchingComponentPreset(defaultConfig)?.id).toBe("opencode");
 		expect(matchingComponentPreset(mergeConfig({}))?.id).toBe("opencode");
 	});
@@ -75,6 +67,7 @@ describe("component presets", () => {
 
 		for (const owner of ["editor", "footer", "userMessages"] as const) {
 			for (const [key, value] of Object.entries(preset.components[owner])) {
+				if (key === "styles") continue;
 				it(`detects ${preset.id} drift in ${owner}.${key} and restores matching after manual repair`, () => {
 					const components = structuredClone(preset.components);
 					Object.assign(components[owner], {
@@ -97,6 +90,16 @@ describe("component presets", () => {
 		}
 	}
 
+	it("counts Slab's padding as part of a preset with Slab messages, and of no other", () => {
+		for (const preset of componentPresets) {
+			const config = mergeConfig({ components: preset.components });
+			const { slab } = config.components.userMessages.styles;
+			slab.padded = !slab.padded;
+			const expected = config.components.userMessages.style === "slab" ? undefined : preset.id;
+			expect(matchingComponentPreset(config)?.id).toBe(expected);
+		}
+	});
+
 	it.each(["editor", "footer", "userMessages"] as const)(
 		"does not mistake unsupported active %s styles for defaults",
 		(owner) => {
@@ -105,17 +108,4 @@ describe("component presets", () => {
 			).toBeUndefined();
 		},
 	);
-
-	it("ignores dormant Minimalist message styles, even future styles", () => {
-		const preset = getComponentPreset("minimalist");
-		for (const style of ["framed", "framed-copy-friendly", "compact", "labeled", "future"]) {
-			expect(
-				matchingComponentPreset(
-					mergeConfig({
-						components: { ...preset?.components, userMessages: { enabled: false, style } },
-					}),
-				)?.id,
-			).toBe("minimalist");
-		}
-	});
 });

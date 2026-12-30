@@ -1,18 +1,15 @@
 import type { ZentuiConfig } from "./config.ts";
-import { minimalistTemplateReferences } from "./minimalist-template.ts";
 
 /** References include both wide and responsive compact formats, but only owned surfaces. */
 export function projectDemand(
 	config: ZentuiConfig,
 	references: ReadonlySet<string>,
-	ownsMinimalist: boolean,
+	/** What the visible editor's templates refer to; empty while the editor is not Zentui's. */
+	editorReferences: ReadonlySet<string>,
 ) {
 	const starship = config.components.footer.styles.starship;
-	const minimalist = config.components.editor.styles.minimalist;
+	const { editor } = config.components;
 	const has = (...names: string[]) => names.some((name) => references.has(name));
-	const editorReferences = ownsMinimalist
-		? minimalistTemplateReferences(minimalist)
-		: new Set<string>();
 	const git =
 		has(
 			"git_branch",
@@ -26,7 +23,9 @@ export function projectDemand(
 		) || ["git_branch", "git_status"].some((name) => editorReferences.has(name));
 	const root =
 		(references.has("cwd") && starship.pathDisplay.mode === "repository") ||
-		(editorReferences.has("cwd") && minimalist.pathDisplay === "project");
+		(editor.style === "minimalist" &&
+			editorReferences.has("cwd") &&
+			editor.styles.minimalist.pathDisplay === "project");
 	const runtime = has("runtime");
 	const packageVersion = has("package", "package_version");
 	return {

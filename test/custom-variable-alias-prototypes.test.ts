@@ -138,7 +138,7 @@ describe("custom-variable aliases matching Object.prototype names", () => {
 						},
 					},
 				});
-				expect(editorMetadataReferences(config).has(name)).toBe(true);
+				expect(editorMetadataReferences(config).has(name)).toBe(false);
 				expect(editorDemandsCustomVariable(config, key)).toBe(true);
 				expect(editorDemandsCustomVariable(config, "unused")).toBe(false);
 				expect(footerDemandsCustomVariable(config, key)).toBe(true);

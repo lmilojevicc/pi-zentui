@@ -15,6 +15,8 @@ export type CompletionPaletteOptions = {
 	theme: Theme;
 	renderSeparator: (text: string) => string;
 	ownedBackground: boolean;
+	/** Column where command names start; the editor's draft column. */
+	indent?: number;
 };
 
 const SGR_SEQUENCE = /(?:\x1b\[|\u009b)([0-9:;]*)m/g;
@@ -63,9 +65,14 @@ export function fillTerminalLine(content: string, width: number): string {
 	return `${truncated}${" ".repeat(Math.max(0, width - renderedWidth))}`;
 }
 
-export function applyOwnedSurfaceBackground(theme: Theme, text: string): string {
+export function applyOwnedSurfaceBackground(
+	theme: Theme,
+	text: string,
+	token: "userMessageBg" | "selectedBg" = "userMessageBg",
+	own?: string,
+): string {
 	try {
-		const background = theme.getBgAnsi("userMessageBg");
+		const background = own ?? theme.getBgAnsi(token);
 		const restored = text.replace(SGR_SEQUENCE, (sequence) =>
 			restoresOwnedBackground(sequence) ? `${sequence}${background}` : sequence,
 		);
@@ -77,13 +84,13 @@ export function applyOwnedSurfaceBackground(theme: Theme, text: string): string 
 			for (const match of text.matchAll(SGR_SEQUENCE)) {
 				if (!restoresOwnedBackground(match[0])) continue;
 				const before = text.slice(cursor, match.index);
-				if (before) rendered += theme.bg("userMessageBg", before);
+				if (before) rendered += theme.bg(token, before);
 				rendered += match[0];
 				cursor = (match.index ?? 0) + match[0].length;
 			}
 			const trailing = text.slice(cursor);
-			if (trailing) rendered += theme.bg("userMessageBg", trailing);
-			return rendered || theme.bg("userMessageBg", text);
+			if (trailing) rendered += theme.bg(token, trailing);
+			return rendered || theme.bg(token, text);
 		} catch {
 			return text;
 		}
@@ -95,6 +102,14 @@ export function replaceNativeSelectedPrefix(line: string, replacement: string): 
 	const match = line.match(selectedPrefix);
 	if (!match) return line;
 	return `${replacement}${match[1]}${line.slice(match[0].length)}`;
+}
+
+/** Pi keeps two cells for its selection arrow; put the names on the draft's column instead. */
+export function indentCompletionRow(line: string, indent: number): string {
+	const spaces = " ".repeat(Math.max(0, indent));
+	const gutter = /^((?:(?:\x1b\[|\u009b)[0-9:;]*m)*)(?:→ | {2})/.exec(line);
+	if (gutter) return `${spaces}${gutter[1]}${line.slice(gutter[0].length)}`;
+	return `${" ".repeat(Math.max(0, indent - 2))}${line}`;
 }
 
 export function isNativeCompletionCountRow(line: string): boolean {
@@ -124,9 +139,9 @@ export function renderCompletionRows({
 
 function helpLabel(width: number): string {
 	const labels = [
-		" ↑↓ Navigate   Enter Use   Esc Close",
-		" ↑↓ Nav   Enter Use   Esc",
-		" ↑↓   Enter   Esc",
+		"↑↓ Navigate   Enter Use   Esc Close",
+		"↑↓ Nav   Enter Use   Esc",
+		"↑↓   Enter   Esc",
 	];
 	return labels.find((label) => visibleWidth(label) <= width) ?? labels.at(-1) ?? "";
 }
@@ -138,12 +153,13 @@ export function renderCompletionPalette({
 	theme,
 	renderSeparator,
 	ownedBackground,
+	indent = 2,
 }: CompletionPaletteOptions): string[] {
 	const resultLines = omitTrailingNativeCompletionCountRow(lines);
 	if (resultLines.length === 0) return [];
 	const safeWidth = Math.max(0, width);
 	const rows = renderCompletionRows({
-		lines: resultLines,
+		lines: resultLines.map((line) => indentCompletionRow(line, indent)),
 		width: safeWidth,
 		theme,
 		selectedPrefix: "  ",
@@ -151,7 +167,10 @@ export function renderCompletionPalette({
 	});
 	const separator = renderSeparator("─".repeat(safeWidth));
 	if (safeWidth < 3) return [...rows, truncateToWidth(separator, safeWidth, "")];
-	const helpText = fillTerminalLine(helpLabel(safeWidth), safeWidth);
+	const helpText = fillTerminalLine(
+		`${" ".repeat(indent)}${helpLabel(safeWidth - indent)}`,
+		safeWidth,
+	);
 	const help = ownedBackground ? applyOwnedSurfaceBackground(theme, helpText) : helpText;
 	return [...rows, truncateToWidth(separator, safeWidth, ""), truncateToWidth(help, safeWidth, "")];
 }

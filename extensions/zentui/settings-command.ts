@@ -27,6 +27,12 @@ import {
 	type EditorBorderColorMode,
 	type EditorComponentConfig,
 	type EditorStyle,
+	isBorderedEditorStyle,
+	isRailEditorStyle,
+	OPENCODE_RAILS,
+	type OpencodeRail,
+	type PanelEditorStyle,
+	type PanelEditorStylePatch,
 	type ExtensionStatusChoice,
 	type ExtensionStatusColorMode,
 	type ExtensionStatusPlacement,
@@ -52,8 +58,11 @@ import {
 	type ModelLabelSource,
 	type PathDisplayConfig,
 	type PolishedCopyFriendlyEditorStyleConfig,
-	type PolishedEditorStyleConfig,
+	type PolishedEditorStylePatch,
 	type PolishedTuiConfig,
+	type RailEditorStyle,
+	type RailGlyphPatch,
+	type RailMessageStyle,
 	type SelectorBordersComponentConfig,
 	type SeparatorStyle,
 	type ThinkingStepsComponentConfig,
@@ -64,6 +73,7 @@ import {
 	type ToolDisplayComponentPatch,
 	type UserMessageStyle,
 	type UserMessagesComponentConfig,
+	type UserMessagesComponentPatch,
 	type WorkingLineComponentPatch,
 	type WorkingLinePlacement,
 	type WorkingLineSpinner,
@@ -77,14 +87,20 @@ import {
 	extensionStatusDefaultChoice,
 } from "./extension-status-settings.ts";
 import { isIconMode } from "./icons.ts";
-import { editMinimalistTemplates, editMinimalistVariables } from "./minimalist-settings.ts";
+import { editEditorTemplates, editMinimalistVariables } from "./minimalist-settings.ts";
+import { panelEditorStyle } from "./editor-templates.ts";
 import {
 	componentPresets,
 	getComponentPreset,
 	matchingComponentPreset,
 	type PresetId,
 } from "./presets.ts";
-import { RAIL_GLYPH_CHOICES, RAIL_GLYPH_INHERIT } from "./rail-glyph.ts";
+import {
+	chosenEditorRailGlyph,
+	chosenMessageRailGlyph,
+	RAIL_GLYPH_CHOICES,
+	RAIL_GLYPH_INHERIT,
+} from "./rail-glyph.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import { settingsKeys } from "./settings-keys.ts";
 import { selectOwnedSetting } from "./settings-list-selection.ts";
@@ -134,20 +150,33 @@ const pathDepthValues = ["0", "1", "2", "3", "4", "5"];
 const branchLengthPresetValues = ["full", "10", "20", "30", "40", "50"];
 const iconModeValues: IconMode[] = ["auto", "nerd", "ascii"];
 const modelLabelValues: ModelLabelSource[] = ["id", "name"];
+/** Copy-friendly variants share a name; a switch below the style chooses between them. */
 const editorStyleLabels: Record<EditorStyle, string> = {
-	opencode: "Opencode",
-	"opencode-copy-friendly": "Opencode (copy-friendly)",
+	"opencode-filled": "OpenCode",
+	opencode: "OpenCode Outline",
+	"opencode-copy-friendly": "OpenCode Outline",
+	slab: "Slab",
+	flex: "Flex",
+	chips: "Chips",
 	"accent-rail": "Accent Rail",
+	"double-rail": "Double rail",
 	minimalist: "Minimalist",
 };
-const editorStyleValues = Object.values(editorStyleLabels);
+const editorStyleValues = [...new Set(Object.values(editorStyleLabels))];
 const userMessageStyleLabels: Record<UserMessageStyle, string> = {
-	framed: "Framed",
-	"framed-copy-friendly": "Framed (copy-friendly)",
+	"opencode-filled": "OpenCode",
+	framed: "OpenCode Outline",
+	"framed-copy-friendly": "OpenCode Outline",
+	slab: "Slab",
+	folder: "Folder",
+	hatched: "Hatched header",
+	messenger: "Messenger",
 	compact: "Compact",
 	labeled: "Labeled",
 };
-const userMessageStyleValues = Object.values(userMessageStyleLabels);
+const userMessageStyleValues = [...new Set(Object.values(userMessageStyleLabels))];
+const opencodeRailLabels: Record<OpencodeRail, string> = { thin: "Thin ┃", solid: "Solid ▐" };
+const opencodeRailValues = Object.values(opencodeRailLabels);
 const footerStyleLabels: Record<FooterStyle, string> = {
 	native: "Native",
 	starship: "Starship",
@@ -234,6 +263,7 @@ type EditorPatch = Partial<
 		| "borderColorMode"
 		| "modelLabel"
 		| "viewportIndicators"
+		| "liveMarkdown"
 		| "codexQuota"
 	>
 > & {
@@ -241,15 +271,9 @@ type EditorPatch = Partial<
 	rail?: string | null;
 	/** null removes the rail override and resumes the style's own rail. */
 	asciiRail?: string | null;
+	railGlyphs?: RailGlyphPatch<RailEditorStyle>;
 };
-type UserMessagesPatch = Partial<
-	Pick<UserMessagesComponentConfig, "enabled" | "style" | "colorSource">
-> & {
-	/** null removes the rail override and resumes the shared icon rail. */
-	rail?: string | null;
-	/** null removes the rail override and resumes the shared icon rail. */
-	asciiRail?: string | null;
-};
+type UserMessagesPatch = UserMessagesComponentPatch;
 type FooterPatch = Partial<
 	Pick<FooterComponentConfig, "style" | "colorSource" | "modelLabel" | "codexQuota">
 >;
@@ -259,7 +283,7 @@ type SettingsOutcome =
 	| "migrate"
 	| `edit-colors:${ColorOwner}`
 	| `edit-custom-value-colors:${"editor" | "footer"}`
-	| "edit-minimalist-templates"
+	| "edit-editor-templates"
 	| "edit-minimalist-variables"
 	| "edit-working-line-messages"
 	| "edit-turn-summary-format"
@@ -318,9 +342,14 @@ type SettingsCommandDeps = Omit<ComponentSettingsDeps, "getConfig"> & {
 		ctx: ExtensionContext,
 		options?: { deferEditor?: boolean },
 	) => ApplyResult;
-	setPolished: (patch: Partial<PolishedEditorStyleConfig>, ctx: ExtensionContext) => void;
+	setPolished: (patch: PolishedEditorStylePatch, ctx: ExtensionContext) => void;
 	setPolishedCopyFriendly: (
 		patch: Partial<PolishedCopyFriendlyEditorStyleConfig>,
+		ctx: ExtensionContext,
+	) => void;
+	setPanelEditor: (
+		style: PanelEditorStyle,
+		patch: PanelEditorStylePatch,
 		ctx: ExtensionContext,
 	) => void;
 	setAccentRail: (patch: Partial<AccentRailEditorStyleConfig>, ctx: ExtensionContext) => void;
@@ -474,6 +503,9 @@ function editorStyleId(label: string): EditorStyle | undefined {
 		([, value]) => value === label,
 	)?.[0];
 }
+function opencodeRailId(label: string): OpencodeRail | undefined {
+	return OPENCODE_RAILS.find((rail) => opencodeRailLabels[rail] === label);
+}
 function footerStyleLabel(style: FooterStyle): string {
 	return footerStyleLabels[style];
 }
@@ -602,8 +634,10 @@ function argumentCompletions(prefix: string, skinOnly = false): AutocompleteItem
 	return matches.length ? matches : null;
 }
 
+const presetIds = componentPresets.map(({ id }) => id).join("|");
+
 function usageText(): string {
-	return "Usage: /zentui [editor|messages|statusline|viewport-indicators] [enable|disable|toggle], /zentui [appearance|editor|user-messages|thinking|working-line|tool-display|footer|segments|git|extensions], /zentui preset <opencode|opencode-copy-friendly|rail|minimalist>, or /zentui format <template>";
+	return `Usage: /zentui [editor|messages|statusline|viewport-indicators] [enable|disable|toggle], /zentui [appearance|editor|user-messages|thinking|working-line|tool-display|footer|segments|git|extensions], /zentui preset <${presetIds}>, or /zentui format <template>`;
 }
 
 function buildAppearanceItems(config: PolishedTuiConfig): SettingItem[] {
@@ -651,6 +685,77 @@ function buildAppearanceItems(config: PolishedTuiConfig): SettingItem[] {
 const codexQuotaDescription =
 	"Remaining ChatGPT account quota for active openai-codex (authenticated background refresh roughly every minute) or official openai sign-in (passive, from response headers; no extra requests). Custom templates require $codex_quota; the toggle always gates access.";
 
+/** The style's own rail icon, for the styles that draw one. */
+function editorRailStyle(style: EditorStyle): RailEditorStyle | undefined {
+	return style === "opencode" || isRailEditorStyle(style) ? style : undefined;
+}
+
+function messageRailStyle(style: UserMessageStyle): RailMessageStyle | undefined {
+	return style === "framed" || style === "hatched" || style === "compact" ? style : undefined;
+}
+
+function railGlyphItem(id: string, glyph: string | undefined): SettingItem {
+	return {
+		id,
+		label: "Rail icon",
+		description: "The line beside the text. Each style keeps its own.",
+		// Only an older Accent Rail icon can be blank, which hides the rail.
+		currentValue: glyph?.trim() === "" ? "Blank" : (glyph ?? RAIL_GLYPH_INHERIT),
+		values: railGlyphValues,
+	};
+}
+
+/** Whether the style is in its copy-friendly form, or nothing for a style without one. */
+function editorCopyFriendly({ style, styles }: EditorComponentConfig): boolean | undefined {
+	if (style === "opencode-filled") return styles[style].copyFriendly;
+	if (style === "opencode" || style === "opencode-copy-friendly")
+		return style === "opencode-copy-friendly";
+	return undefined;
+}
+
+function messagesCopyFriendly({ style, styles }: UserMessagesComponentConfig): boolean | undefined {
+	if (style === "opencode-filled") return styles[style].copyFriendly;
+	if (style === "framed" || style === "framed-copy-friendly")
+		return style === "framed-copy-friendly";
+	return undefined;
+}
+
+function copyFriendlyItems(
+	owner: "editor" | "userMessages",
+	copyFriendly: boolean | undefined,
+): SettingItem[] {
+	if (copyFriendly === undefined) return [];
+	return [
+		{
+			id: `${owner}CopyFriendly`,
+			label: "Copy-friendly",
+			description: "Leaves out the rail, so selecting text with the mouse copies nothing else.",
+			currentValue: featureValue(copyFriendly),
+			values: featureStateValues,
+		},
+	];
+}
+
+function opencodeRailItem(owner: "editor" | "userMessages", rail: OpencodeRail): SettingItem {
+	return {
+		id: `${owner}OpencodeRail`,
+		label: "Rail",
+		description:
+			"Thin is OpenCode's own rail. Solid is thicker and touches the panel, which some terminal fonts draw more cleanly.",
+		currentValue: opencodeRailLabels[rail],
+		values: opencodeRailValues,
+	};
+}
+
+/** The rail choice of a style that draws one. */
+function editorRailItems(config: PolishedTuiConfig): SettingItem[] {
+	const editor = config.components.editor;
+	if (editor.style === "opencode-filled")
+		return [opencodeRailItem("editor", editor.styles[editor.style].rail)];
+	const style = editorRailStyle(editor.style);
+	return style ? [railGlyphItem("editorRailGlyph", chosenEditorRailGlyph(config, style))] : [];
+}
+
 function buildEditorItems(config: PolishedTuiConfig): SettingItem[] {
 	const editor = config.components.editor;
 	return [
@@ -665,18 +770,13 @@ function buildEditorItems(config: PolishedTuiConfig): SettingItem[] {
 		{
 			id: "editorStyle",
 			label: "Editor style",
-			description: "Use Opencode, Accent Rail, or a compact Minimalist frame.",
+			description:
+				"OpenCode is a filled panel; OpenCode Outline draws lines instead. Slab puts the details in a strip, Flex beside a short draft, Chips on small labels. Accent Rail, Double rail and Minimalist are the compact ones.",
 			currentValue: editorStyleLabel(editor.style),
 			values: editorStyleValues,
 		},
-		{
-			id: "editorRailGlyph",
-			label: "Rail glyph",
-			description:
-				"Vertical rail character drawn beside the editor input, for editor styles that draw a rail (Opencode, Accent Rail). Default resumes the inherited rail. Previous messages keep their own rail.",
-			currentValue: editor.rail ?? RAIL_GLYPH_INHERIT,
-			values: railGlyphValues,
-		},
+		...copyFriendlyItems("editor", editorCopyFriendly(editor)),
+		...editorRailItems(config),
 		...(editor.style === "accent-rail" ? buildAccentRailEditorStyleItems(config) : []),
 		{
 			id: "editorColorSource",
@@ -713,6 +813,14 @@ function buildEditorItems(config: PolishedTuiConfig): SettingItem[] {
 			currentValue: featureValue(editor.viewportIndicators),
 			values: featureStateValues,
 		},
+		{
+			id: "editorLiveMarkdown",
+			label: "Live Markdown",
+			description:
+				"Color headings, code, lists, bold and italic text and @files while you type, in every editor style. The text itself never changes.",
+			currentValue: featureValue(editor.liveMarkdown),
+			values: featureStateValues,
+		},
 	];
 }
 
@@ -726,9 +834,38 @@ function buildPolishedEditorStyleItems(config: PolishedTuiConfig): SettingItem[]
 		{
 			id: "opencodeCompletionMenu",
 			label: "Completion menu",
-			description: "Use Pi's native list or the full-width Opencode palette shell.",
+			description: "Use Pi's native list or Zentui's full-width palette.",
 			currentValue: style.completionMenu,
 			values: completionMenuValues,
+		},
+		{
+			id: "edit-editor-templates",
+			label: "Metadata templates",
+			description:
+				"Edit or reset six positions: three in the top border, three in the metadata row. The Working line takes the top left and middle while it runs there.",
+			currentValue: "Edit…",
+			values: ["Edit…"],
+		},
+	];
+}
+
+const panelTemplateHelp: Record<PanelEditorStyle, string> = {
+	"opencode-filled":
+		"Edit or reset six positions: three in the row below the draft, three in one above it that shows only when filled.",
+	slab: "Edit or reset the three positions in the strip below the draft.",
+	flex: "Edit or reset three positions. The right one sits beside a draft that fits on one line; the other two show once the strip opens below a longer one.",
+	chips:
+		"Edit or reset six positions: three below the draft, three above it that show only when filled. Each variable is a chip; a ( ) group is one chip.",
+};
+
+function buildPanelEditorStyleItems(style: PanelEditorStyle): SettingItem[] {
+	return [
+		{
+			id: "edit-editor-templates",
+			label: "Metadata templates",
+			description: panelTemplateHelp[style],
+			currentValue: "Edit…",
+			values: ["Edit…"],
 		},
 	];
 }
@@ -822,7 +959,7 @@ function buildMinimalistEditorStyleItems(config: PolishedTuiConfig): SettingItem
 			values: extensionStatusColorModeValues,
 		},
 		{
-			id: "edit-minimalist-templates",
+			id: "edit-editor-templates",
 			label: "Metadata templates",
 			description:
 				"Edit or reset six border slots. Explicit templates override metadata visibility toggles, never quota consent or operational indicators.",
@@ -842,6 +979,7 @@ function buildMinimalistEditorStyleItems(config: PolishedTuiConfig): SettingItem
 
 function buildUserMessagesItems(config: PolishedTuiConfig): SettingItem[] {
 	const messages = config.components.userMessages;
+	const railStyle = messageRailStyle(messages.style);
 	return [
 		{
 			id: "userMessagesEnabled",
@@ -854,10 +992,12 @@ function buildUserMessagesItems(config: PolishedTuiConfig): SettingItem[] {
 		{
 			id: "userMessagesStyle",
 			label: "Message style",
-			description: "Choose the previous-message style.",
+			description:
+				"OpenCode, Slab and Folder are filled panels, Messenger is a bubble on the right. OpenCode Outline and Labeled draw lines; Hatched header and Compact have a rail.",
 			currentValue: userMessageStyleLabel(messages.style),
 			values: userMessageStyleValues,
 		},
+		...copyFriendlyItems("userMessages", messagesCopyFriendly(messages)),
 		{
 			id: "userMessagesColorSource",
 			label: "Message colors",
@@ -865,14 +1005,22 @@ function buildUserMessagesItems(config: PolishedTuiConfig): SettingItem[] {
 			currentValue: messages.colorSource,
 			values: colorSourceValues,
 		},
-		{
-			id: "userMessagesRailGlyph",
-			label: "Rail glyph",
-			description:
-				"Vertical rail character drawn beside previous messages (framed, compact). Default keeps the shared icon rail. The editor keeps its own rail.",
-			currentValue: messages.rail ?? RAIL_GLYPH_INHERIT,
-			values: railGlyphValues,
-		},
+		...(messages.style === "opencode-filled"
+			? [opencodeRailItem("userMessages", messages.styles[messages.style].rail)]
+			: messages.style === "slab"
+				? [
+						{
+							id: "userMessagesSlabPadded",
+							label: "Padding",
+							description:
+								"An empty row above and below the text, as in Pi's own messages, instead of half ones.",
+							currentValue: featureValue(messages.styles.slab.padded),
+							values: featureStateValues,
+						},
+					]
+				: railStyle
+					? [railGlyphItem("userMessagesRailGlyph", chosenMessageRailGlyph(config, railStyle))]
+					: []),
 	];
 }
 function buildThinkingStepsItems(
@@ -921,7 +1069,7 @@ function buildWorkingLineItems(config: PolishedTuiConfig): SettingItem[] {
 			currentValue: featureValue(workingLine.enabled),
 			values: featureStateValues,
 		},
-		...(config.components.editor.enabled && config.components.editor.style !== "accent-rail"
+		...(config.components.editor.enabled && isBorderedEditorStyle(config.components.editor.style)
 			? [
 					{
 						id: "workingLinePlacement",
@@ -1545,9 +1693,11 @@ function buildSectionItems(
 	switch (section) {
 		case "appearance":
 			return buildAppearanceItems(config);
-		case "editor":
+		case "editor": {
+			const panel = panelEditorStyle(config.components.editor.style);
 			return [
 				...buildEditorItems(config),
+				...(panel ? buildPanelEditorStyleItems(panel) : []),
 				...(config.components.editor.style === "opencode" ||
 				config.components.editor.style === "opencode-copy-friendly"
 					? buildPolishedEditorStyleItems(config)
@@ -1556,6 +1706,7 @@ function buildSectionItems(
 					? buildMinimalistEditorStyleItems(config)
 					: []),
 			];
+		}
 		case "userMessages":
 			return buildUserMessagesItems(config);
 		case "thinkingSteps":
@@ -1647,16 +1798,33 @@ function markDormantItems(
 			reason = "Editor disabled";
 		else if (
 			section === "editor" &&
-			editor.style === "accent-rail" &&
+			isRailEditorStyle(editor.style) &&
 			["editorModelLabel", "editorBorderColorMode"].includes(item.id)
 		)
-			reason = "other editor styles; Accent Rail has no model label or enclosing border";
+			reason = `other editor styles; ${editorStyleLabel(editor.style)} has no model label or enclosing border`;
+		else if (
+			item.id === "editorBorderColorMode" &&
+			panelEditorStyle(editor.style) &&
+			(editor.style !== "opencode-filled" || editor.styles["opencode-filled"].copyFriendly)
+		)
+			reason = "styles that draw a border";
+		else if (
+			(item.id === "editorOpencodeRail" && editor.styles["opencode-filled"].copyFriendly) ||
+			(item.id === "userMessagesOpencodeRail" &&
+				config.components.userMessages.styles["opencode-filled"].copyFriendly)
+		)
+			reason = "the rail; Copy-friendly leaves it out";
 		else if (
 			section === "userMessages" &&
 			item.id !== "userMessagesEnabled" &&
 			!config.components.userMessages.enabled
 		)
 			reason = "User messages disabled";
+		else if (
+			item.id === "userMessagesColorSource" &&
+			config.components.userMessages.style === "slab"
+		)
+			reason = "other message styles; Slab takes all its colors from Pi's theme";
 		else if (
 			section === "workingLine" &&
 			item.id !== "workingLineEnabled" &&
@@ -1693,7 +1861,7 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 	const scopeWarning =
 		"OMP Zentui skins only Editor, User messages, and Statusline. Working, thinking, selectors, and all-owner migration remain host-owned.";
 	const usage = deps.skinOnly
-		? "Usage: /zentui [editor|user-messages|statusline|segments|git], /zentui [editor|messages|statusline|viewport-indicators] [enable|disable|toggle], /zentui preset <opencode|opencode-copy-friendly|rail|minimalist>, or /zentui format <template>"
+		? `Usage: /zentui [editor|user-messages|statusline|segments|git], /zentui [editor|messages|statusline|viewport-indicators] [enable|disable|toggle], /zentui preset <${presetIds}>, or /zentui format <template>`
 		: usageText();
 	const setEditor = (patch: EditorPatch, ctx: ExtensionContext): ApplyResult =>
 		deps.setEditorComponent(patch, ctx);
@@ -1836,6 +2004,9 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 
 			let requestedSection = initialSection ?? (deps.skinOnly ? "editor" : "appearance");
 			let requestedFocusId: string | undefined;
+			// Going through the styles and back must not lose the Outline's Copy-friendly switch.
+			let editorOutline: EditorStyle = "opencode";
+			let messageOutline: UserMessageStyle = "framed";
 			while (true) {
 				if (!deps.sessionLifecycle.isCurrent()) return;
 				try {
@@ -2062,7 +2233,7 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 											id === "migrate" ||
 											id.startsWith("edit-colors:") ||
 											id.startsWith("edit-custom-value-colors:") ||
-											id === "edit-minimalist-templates" ||
+											id === "edit-editor-templates" ||
 											id === "edit-minimalist-variables"
 										) {
 											requestedSection = activeSection;
@@ -2121,9 +2292,39 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 										const selectedEditorStyle =
 											id === "editorStyle" ? editorStyleId(newValue) : undefined;
 										if (selectedEditorStyle) {
-											setEditor({ style: selectedEditorStyle }, ctx);
+											const { style } = deps.getConfig().components.editor;
+											if (editorStyleLabel(style) === editorStyleLabel("opencode"))
+												editorOutline = style;
+											setEditor(
+												{
+													style:
+														selectedEditorStyle === "opencode"
+															? editorOutline
+															: selectedEditorStyle,
+												},
+												ctx,
+											);
 											settingsList = makeSettingsList("editorStyle");
 											notifyChange("Editor style", newValue);
+											return;
+										}
+										if (id === "editorCopyFriendly" && enabled !== undefined) {
+											const { style } = deps.getConfig().components.editor;
+											if (style === "opencode-filled")
+												deps.setPanelEditor(style, { copyFriendly: enabled }, ctx);
+											else if (style === "opencode" || style === "opencode-copy-friendly")
+												setEditor({ style: enabled ? "opencode-copy-friendly" : "opencode" }, ctx);
+											else return;
+											settingsList = makeSettingsList(id);
+											notifyChange("Copy-friendly editor", newValue);
+											return;
+										}
+										if (id === "editorOpencodeRail") {
+											const rail = opencodeRailId(newValue);
+											if (!rail) return;
+											deps.setPanelEditor("opencode-filled", { rail }, ctx);
+											settingsList.updateValue(id, newValue);
+											notifyChange("Editor rail", newValue);
 											return;
 										}
 										if (id === "editorColorSource" && isColorSource(newValue)) {
@@ -2153,9 +2354,17 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 											notifyChange("Editor viewport indicators", newValue);
 											return;
 										}
+										if (id === "editorLiveMarkdown" && enabled !== undefined) {
+											setEditor({ liveMarkdown: enabled }, ctx);
+											settingsList.updateValue(id, newValue);
+											notifyChange("Live Markdown", newValue);
+											return;
+										}
 										if (id === "editorRailGlyph" && railGlyphValues.includes(newValue)) {
+											const style = editorRailStyle(deps.getConfig().components.editor.style);
+											if (!style) return;
 											const glyph = newValue === RAIL_GLYPH_INHERIT ? null : newValue;
-											setEditor({ rail: glyph, asciiRail: glyph }, ctx);
+											setEditor({ railGlyphs: { [style]: glyph } }, ctx);
 											settingsList.updateValue(id, glyph ?? RAIL_GLYPH_INHERIT);
 											notifyChange("Editor rail", newValue);
 											return;
@@ -2247,9 +2456,45 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 										const selectedMessageStyle =
 											id === "userMessagesStyle" ? userMessageStyleId(newValue) : undefined;
 										if (selectedMessageStyle) {
-											setMessages({ style: selectedMessageStyle }, ctx);
+											const { style } = deps.getConfig().components.userMessages;
+											if (userMessageStyleLabel(style) === userMessageStyleLabel("framed"))
+												messageOutline = style;
+											setMessages(
+												{
+													style:
+														selectedMessageStyle === "framed"
+															? messageOutline
+															: selectedMessageStyle,
+												},
+												ctx,
+											);
 											settingsList = makeSettingsList("userMessagesStyle");
 											notifyChange("Message style", newValue);
+											return;
+										}
+										if (id === "userMessagesCopyFriendly" && enabled !== undefined) {
+											const { style } = deps.getConfig().components.userMessages;
+											if (style === "opencode-filled")
+												setMessages({ opencodeFilled: { copyFriendly: enabled } }, ctx);
+											else if (style === "framed" || style === "framed-copy-friendly")
+												setMessages({ style: enabled ? "framed-copy-friendly" : "framed" }, ctx);
+											else return;
+											settingsList = makeSettingsList(id);
+											notifyChange("Copy-friendly messages", newValue);
+											return;
+										}
+										if (id === "userMessagesSlabPadded" && enabled !== undefined) {
+											setMessages({ slab: { padded: enabled } }, ctx);
+											settingsList.updateValue(id, newValue);
+											notifyChange("Message padding", newValue);
+											return;
+										}
+										if (id === "userMessagesOpencodeRail") {
+											const rail = opencodeRailId(newValue);
+											if (!rail) return;
+											setMessages({ opencodeFilled: { rail } }, ctx);
+											settingsList.updateValue(id, newValue);
+											notifyChange("Message rail", newValue);
 											return;
 										}
 										if (id === "userMessagesColorSource" && isColorSource(newValue)) {
@@ -2259,8 +2504,11 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 											return;
 										}
 										if (id === "userMessagesRailGlyph" && railGlyphValues.includes(newValue)) {
+											const { style: messageStyle } = deps.getConfig().components.userMessages;
+											const style = messageRailStyle(messageStyle);
+											if (!style) return;
 											const glyph = newValue === RAIL_GLYPH_INHERIT ? null : newValue;
-											setMessages({ rail: glyph, asciiRail: glyph }, ctx);
+											setMessages({ railGlyphs: { [style]: glyph } }, ctx);
 											settingsList.updateValue(id, glyph ?? RAIL_GLYPH_INHERIT);
 											notifyChange("Message rail", newValue);
 											return;
@@ -2384,7 +2632,7 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 										}
 										if (id === "workingLinePlacement") {
 											const editor = deps.getConfig().components.editor;
-											if (!editor.enabled || editor.style === "accent-rail") return;
+											if (!editor.enabled || !isBorderedEditorStyle(editor.style)) return;
 											const placement = (
 												Object.entries(workingLinePlacementLabels) as Array<
 													[WorkingLinePlacement, string]
@@ -2872,8 +3120,8 @@ export function registerZentuiSettingsCommand(pi: ExtensionAPI, deps: SettingsCo
 					if (!deps.sessionLifecycle.isCurrent(generation)) return;
 					continue;
 				}
-				if (outcome === "edit-minimalist-templates" || outcome === "edit-minimalist-variables") {
-					if (outcome === "edit-minimalist-templates") await editMinimalistTemplates(ctx, deps);
+				if (outcome === "edit-editor-templates" || outcome === "edit-minimalist-variables") {
+					if (outcome === "edit-editor-templates") await editEditorTemplates(ctx, deps);
 					else await editMinimalistVariables(ctx, deps);
 					if (!deps.sessionLifecycle.isCurrent(generation)) return;
 					continue;

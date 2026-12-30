@@ -13,13 +13,15 @@ import {
 	saveUserMessagesComponentPatch,
 } from "../extensions/zentui/config";
 import {
+	chosenEditorRailGlyph,
+	chosenMessageRailGlyph,
 	DEFAULT_ACCENT_RAIL_GLYPH,
 	DEFAULT_ASCII_RAIL_GLYPH,
 	DEFAULT_RAIL_GLYPH,
 	normalizeRailGlyph,
-	resolveAccentRailGlyph,
 	resolveEditorFrameRailGlyph,
-	resolveUserMessageRailGlyph,
+	resolveEditorRailGlyph,
+	resolveMessageRailGlyph,
 } from "../extensions/zentui/rail-glyph";
 import { renderPolishedEditorFrame } from "../extensions/zentui/ui";
 import {
@@ -60,7 +62,7 @@ function withFile(initial: unknown, run: (path: string) => void): void {
 
 describe("rail glyph normalization", () => {
 	it("keeps single-cell glyphs and rejects everything else", () => {
-		for (const glyph of ["│", "┃", "▎", "▌", "|"]) {
+		for (const glyph of ["│", "┃", "▎", "▍", "▌", "|"]) {
 			expect(normalizeRailGlyph(glyph)).toBe(glyph);
 		}
 		expect(normalizeRailGlyph(undefined)).toBeUndefined();
@@ -97,26 +99,30 @@ describe("owner-owned rail glyphs", () => {
 		expect(editor.components.editor.rail).toBe("┃");
 		expect(editor.components.userMessages.rail).toBeUndefined();
 		expect(resolveEditorFrameRailGlyph(editor)).toBe("┃");
-		expect(resolveUserMessageRailGlyph(editor)).toBe(DEFAULT_RAIL_GLYPH);
+		expect(resolveMessageRailGlyph(editor, "framed")).toBe(DEFAULT_RAIL_GLYPH);
 
 		const messages = config({ components: { userMessages: { rail: "▌" } } });
 		expect(messages.components.userMessages.rail).toBe("▌");
 		expect(messages.components.editor.rail).toBeUndefined();
-		expect(resolveUserMessageRailGlyph(messages)).toBe("▌");
+		expect(resolveMessageRailGlyph(messages, "framed")).toBe("▌");
 		expect(resolveEditorFrameRailGlyph(messages)).toBe(DEFAULT_RAIL_GLYPH);
 	});
 
 	it("keeps the shared icon rail as the historical fallback", () => {
 		const shared = config({ icons: { mode: "nerd", rail: "!" } });
 		expect(resolveEditorFrameRailGlyph(shared)).toBe("!");
-		expect(resolveUserMessageRailGlyph(shared)).toBe("!");
+		expect(resolveMessageRailGlyph(shared, "framed")).toBe("!");
+		// Compact measures its rail, so a wider one keeps working there as well.
+		const wide = config({ icons: { mode: "nerd", rail: "││" } });
+		expect(resolveMessageRailGlyph(wide, "framed")).toBe("││");
+		expect(resolveMessageRailGlyph(wide, "compact")).toBe("││");
 	});
 
 	it("falls back safely when the configured glyph is unusable", () => {
 		const wide = config({ components: { editor: { rail: "界" } } });
 		expect(resolveEditorFrameRailGlyph(wide)).toBe(DEFAULT_RAIL_GLYPH);
 		const messages = config({ components: { userMessages: { rail: "🙂" } } });
-		expect(resolveUserMessageRailGlyph(messages)).toBe(DEFAULT_RAIL_GLYPH);
+		expect(resolveMessageRailGlyph(messages, "framed")).toBe(DEFAULT_RAIL_GLYPH);
 	});
 
 	it("uses the ASCII rail glyph in ASCII icon mode", () => {
@@ -127,7 +133,7 @@ describe("owner-owned rail glyphs", () => {
 		expect(resolveEditorFrameRailGlyph(ascii)).toBe("!");
 		const plain = mergeConfig({ icons: { mode: "ascii" } }, {});
 		expect(resolveEditorFrameRailGlyph(plain)).toBe(DEFAULT_ASCII_RAIL_GLYPH);
-		expect(resolveUserMessageRailGlyph(plain)).toBe(DEFAULT_ASCII_RAIL_GLYPH);
+		expect(resolveMessageRailGlyph(plain, "framed")).toBe(DEFAULT_ASCII_RAIL_GLYPH);
 	});
 
 	it("keeps the Nerd and ASCII rail variants independent per icon mode", () => {
@@ -135,14 +141,14 @@ describe("owner-owned rail glyphs", () => {
 			{ icons: { mode: "nerd" }, components: { userMessages: { rail: "▌" } } },
 			{},
 		);
-		expect(resolveUserMessageRailGlyph(nerd)).toBe("▌");
+		expect(resolveMessageRailGlyph(nerd, "framed")).toBe("▌");
 
 		// An explicit canonical rail keeps working when the icon mode is ASCII.
 		const ascii = mergeConfig(
 			{ icons: { mode: "ascii" }, components: { userMessages: { rail: "▌" } } },
 			{},
 		);
-		expect(resolveUserMessageRailGlyph(ascii)).toBe("▌");
+		expect(resolveMessageRailGlyph(ascii, "framed")).toBe("▌");
 
 		const asciiOverride = mergeConfig(
 			{
@@ -151,19 +157,110 @@ describe("owner-owned rail glyphs", () => {
 			},
 			{},
 		);
-		expect(resolveUserMessageRailGlyph(asciiOverride)).toBe("!");
+		expect(resolveMessageRailGlyph(asciiOverride, "framed")).toBe("!");
 	});
 
 	it("keeps the accent-rail style rail and lets the canonical editor rail win", () => {
 		const styled = config();
 		styled.components.editor.style = "accent-rail";
-		expect(resolveAccentRailGlyph(styled)).toBe(DEFAULT_ACCENT_RAIL_GLYPH);
+		expect(resolveEditorRailGlyph(styled, "accent-rail")).toBe(DEFAULT_ACCENT_RAIL_GLYPH);
 
 		styled.components.editor.styles["accent-rail"].rail = "!";
-		expect(resolveAccentRailGlyph(styled)).toBe("!");
+		expect(resolveEditorRailGlyph(styled, "accent-rail")).toBe("!");
 
 		styled.components.editor.rail = "┃";
-		expect(resolveAccentRailGlyph(styled)).toBe("┃");
+		expect(resolveEditorRailGlyph(styled, "accent-rail")).toBe("┃");
+	});
+});
+
+describe("rail icons per style", () => {
+	const owners = (editor: object, userMessages: object = {}, icons: object = {}) =>
+		mergeConfig({ icons: { mode: "nerd", ...icons }, components: { editor, userMessages } }, {});
+	const editorIcons = (value: PolishedTuiConfig) =>
+		(["opencode", "accent-rail", "double-rail"] as const).map((style) =>
+			resolveEditorRailGlyph(value, style),
+		);
+	const messageIcons = (value: PolishedTuiConfig) =>
+		(["framed", "compact"] as const).map((style) => resolveMessageRailGlyph(value, style));
+
+	it("gives the compact styles the same rail and leaves the Outline its line", () => {
+		expect(editorIcons(owners({}))).toEqual(["│", "▍", "▍"]);
+		expect(messageIcons(owners({}))).toEqual(["│", "▍"]);
+		// Hatched header is new, so it never followed the shared icon.
+		expect(resolveMessageRailGlyph(owners({}, {}, { rail: "!" }), "hatched")).toBe("▍");
+		expect(editorIcons(owners({}, {}, { mode: "ascii" }))).toEqual(["|", "|", "|"]);
+	});
+
+	it("lets one style's icon leave the others alone", () => {
+		const value = owners(
+			{ styles: { "accent-rail": { railGlyph: "▌" } } },
+			{ styles: { compact: { railGlyph: "┃" } } },
+		);
+		expect(editorIcons(value)).toEqual(["│", "▌", "▍"]);
+		expect(messageIcons(value)).toEqual(["│", "┃"]);
+	});
+
+	it("keeps icons saved by earlier versions, but not the old default they all stored", () => {
+		expect(editorIcons(owners({ rail: "┃", asciiRail: "┃" }))).toEqual(["┃", "┃", "┃"]);
+		expect(messageIcons(owners({}, { rail: "▌" }))).toEqual(["▌", "▌"]);
+		expect(messageIcons(owners({}, {}, { rail: "!" }))).toEqual(["!", "!"]);
+		const saved = (rail: string) => owners({ styles: { "accent-rail": { rail } } });
+		expect(editorIcons(saved("▎"))[1]).toBe("▍");
+		expect(editorIcons(saved("┃"))[1]).toBe("┃");
+		const own = (style: object, mode = "nerd") =>
+			owners({ styles: { "accent-rail": style } }, {}, { mode });
+		expect(editorIcons(own({ rail: " " }))[1]).toBe(" ");
+		expect(editorIcons(own({ asciiRail: "▎" }, "ascii"))[1]).toBe("▎");
+		expect(chosenEditorRailGlyph(own({ rail: "┃" }), "accent-rail")).toBe("┃");
+		expect(chosenEditorRailGlyph(own({ rail: "▎" }), "accent-rail")).toBeUndefined();
+		// The old default is still there to choose.
+		expect(editorIcons(owners({ styles: { "accent-rail": { railGlyph: "▎" } } }))[1]).toBe("▎");
+	});
+
+	it("saves and resets a style without touching the others or an older shared icon", () => {
+		withFile({ icons: { mode: "nerd" }, components: { editor: { keep: 1 } } }, (path) => {
+			const read = () => JSON.parse(fs.readFileSync(path, "utf8")).components.editor;
+			let saved = saveEditorComponentPatch({ railGlyphs: { "double-rail": "┃" } }, path);
+			expect(editorIcons(saved)).toEqual(["│", "▍", "┃"]);
+			expect(read().keep).toBe(1);
+			expect(read().styles["accent-rail"].railGlyph).toBeUndefined();
+			saved = saveEditorComponentPatch({ railGlyphs: { "double-rail": null } }, path);
+			expect(editorIcons(saved)).toEqual(["│", "▍", "▍"]);
+			expect(read().styles["double-rail"]).toEqual({});
+		});
+		const old = { editor: { styles: { "accent-rail": { rail: "┃" } } } };
+		withFile({ icons: { mode: "nerd" }, components: old }, (path) => {
+			const saved = saveEditorComponentPatch({ railGlyphs: { "accent-rail": null } }, path);
+			expect(editorIcons(saved)).toEqual(["│", "▍", "▍"]);
+			expect(chosenEditorRailGlyph(saved, "accent-rail")).toBeUndefined();
+		});
+		withFile({ icons: { mode: "nerd" }, components: { userMessages: { rail: "▌" } } }, (path) => {
+			let saved = saveUserMessagesComponentPatch({ railGlyphs: { compact: null } }, path);
+			expect(messageIcons(saved)).toEqual(["▌", "▍"]);
+			expect(chosenMessageRailGlyph(saved, "compact")).toBeUndefined();
+			saved = saveUserMessagesComponentPatch({ colorSource: "theme" }, path);
+			expect(messageIcons(saved)).toEqual(["▌", "▍"]);
+			saved = saveUserMessagesComponentPatch({ railGlyphs: { compact: "│" } }, path);
+			expect(messageIcons(saved)).toEqual(["▌", "│"]);
+		});
+	});
+
+	it("colors Compact's rail apart from the accent of the other styles", () => {
+		const render = (style: "compact" | "framed", colors: object) => {
+			const value = owners({}, { style, colors });
+			return renderUserMessageStyle({
+				text: "Hi",
+				width: 20,
+				theme: theme(),
+				config: value,
+			}).join();
+		};
+		expect(render("compact", { rail: "fg:99" })).toContain("\x1b[38;5;99m▍");
+		expect(render("compact", { accent: "fg:98" })).toContain("\x1b[38;5;98m▍");
+		expect(render("framed", { accent: "fg:98", rail: "fg:99" })).toContain("\x1b[38;5;98m│");
+		const key = (colors: object) =>
+			userMessageStyleCacheKey(owners({}, { style: "compact", colors }));
+		expect(key({ rail: "fg:99" })).not.toBe(key({}));
 	});
 });
 

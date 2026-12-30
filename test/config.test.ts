@@ -59,6 +59,7 @@ import {
 	saveUserMessagesComponentPatch,
 	saveWorkingLineComponentPatch,
 } from "../extensions/zentui/config";
+import { effectiveEditorPositions } from "../extensions/zentui/editor-templates";
 import {
 	colorize,
 	renderChromeBorder,
@@ -106,7 +107,12 @@ describe("canonical config resolution", () => {
 				borderColorMode: "static",
 				modelLabel: "id",
 				viewportIndicators: true,
+				liveMarkdown: false,
 				styles: {
+					"opencode-filled": { copyFriendly: false, rail: "thin" },
+					slab: {},
+					flex: {},
+					chips: {},
 					opencode: {
 						metadataFormat: DEFAULT_EDITOR_METADATA_FORMAT,
 						completionMenu: "palette",
@@ -116,10 +122,11 @@ describe("canonical config resolution", () => {
 						completionMenu: "palette",
 					},
 					"accent-rail": {
-						rail: "▎",
+						rail: "▍",
 						asciiRail: "|",
 						transparent: false,
 					},
+					"double-rail": {},
 					minimalist: {
 						formats: { bottomLeft: "$session_name$join_sep($git_branch)" },
 						pathDisplay: "compact",
@@ -139,7 +146,17 @@ describe("canonical config resolution", () => {
 				enabled: true,
 				style: "framed",
 				colorSource: "terminal",
-				styles: { framed: {}, "framed-copy-friendly": {}, compact: {}, labeled: {} },
+				styles: {
+					"opencode-filled": { copyFriendly: false, rail: "thin" },
+					framed: {},
+					"framed-copy-friendly": {},
+					compact: {},
+					slab: { padded: false },
+					folder: {},
+					hatched: {},
+					messenger: {},
+					labeled: {},
+				},
 			},
 			thinkingSteps: { enabled: false, mode: "steps", icon: "none" },
 			toolDisplay: defaultConfig.components.toolDisplay,
@@ -239,7 +256,7 @@ describe("canonical config resolution", () => {
 			},
 		});
 		expect(invalid.components.editor.styles["accent-rail"]).toEqual({
-			rail: "▎",
+			rail: "▍",
 			asciiRail: "|",
 			transparent: false,
 		});
@@ -1134,9 +1151,10 @@ describe("Phase 4 style migration", () => {
 	it("seeds and parses polished metadata independently", () => {
 		const seeded = mergeConfig({ editorMetadataFormat: "$legacy" });
 		expect(seeded.components.editor.styles.opencode.metadataFormat).toBe("$legacy");
-		expect(seeded.components.editor.styles["opencode-copy-friendly"].metadataFormat).toBe(
-			"$legacy",
-		);
+		// Copy-friendly follows Opencode when rendered instead of owning a copy.
+		expect(effectiveEditorPositions(seeded, "opencode-copy-friendly").bottomLeft).toEqual([
+			{ kind: "var", name: "legacy" },
+		]);
 		const independent = mergeConfig({
 			editorMetadataFormat: "$flat",
 			components: {
@@ -1854,7 +1872,7 @@ describe("mergeConfig", () => {
 			expect(accentRail.editorStyle).toBe("accent-rail");
 			expect(raw.components.editor.style).toBe("accent-rail");
 			expect(raw.components.editor.styles["accent-rail"]).toEqual({
-				rail: "▎",
+				rail: "▍",
 				asciiRail: "|",
 				transparent: false,
 			});
@@ -3269,6 +3287,39 @@ describe("Opencode and Footer follow-up migration", () => {
 				"editor",
 			),
 		).toBe(false);
+	});
+
+	it("saves the padding of Slab messages and keeps the rest", () => {
+		const styles = { slab: { future: 1 }, compact: { railGlyph: "┃" } };
+		withConfig({ components: { userMessages: { style: "slab", styles } } }, (path) => {
+			const saved = saveUserMessagesComponentPatch({ slab: { padded: true } }, path);
+			expect(saved.components.userMessages.styles.slab.padded).toBe(true);
+			expect(readRaw(path).components.userMessages.styles).toMatchObject({
+				slab: { padded: true, future: 1 },
+				compact: { railGlyph: "┃" },
+			});
+			expect(saveUserMessagesComponentPatch({ style: "compact" }, path)).toMatchObject({
+				components: { userMessages: { styles: { slab: { padded: true } } } },
+			});
+		});
+	});
+
+	it("does not save the copy-friendly template it inherits, which earlier versions would freeze", () => {
+		const custom = { metadataFormat: "$model A" };
+		const editor = { style: "opencode-copy-friendly", styles: { opencode: custom } };
+		withConfig({ components: { editor } }, (path) => {
+			saveEditorComponentPatch({ viewportIndicators: false }, path);
+			const { styles } = readRaw(path).components.editor;
+			expect(styles.opencode.metadataFormat).toBe("$model A");
+			expect(styles["opencode-copy-friendly"]).not.toHaveProperty("metadataFormat");
+		});
+		const own = { ...editor, styles: { opencode: custom, "opencode-copy-friendly": custom } };
+		withConfig({ components: { editor: own } }, (path) => {
+			saveEditorComponentPatch({ viewportIndicators: false }, path);
+			expect(readRaw(path).components.editor.styles["opencode-copy-friendly"]).toMatchObject(
+				custom,
+			);
+		});
 	});
 
 	it.each([

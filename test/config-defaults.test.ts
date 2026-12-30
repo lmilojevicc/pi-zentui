@@ -148,7 +148,11 @@ describe("unsaved config defaults", () => {
 			expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ components: preset.components });
 			expect(result.components.editor.style).toBe("minimalist");
 			expect(result.components.footer.style).toBe("hidden");
-			expect(result.components.userMessages.enabled).toBe(false);
+			expect(result.components.userMessages).toMatchObject({
+				enabled: true,
+				style: "slab",
+				styles: { slab: { padded: true } },
+			});
 			expect(result.components.workingLine).toMatchObject({
 				enabled: true,
 				placement: "border",

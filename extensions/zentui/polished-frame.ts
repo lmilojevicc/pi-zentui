@@ -3,14 +3,22 @@ import type { CodexQuota } from "./codex-quota.ts";
 import { renderCompletionPalette } from "./completion-menu.ts";
 import { componentColor, editorShellColor } from "./component-colors.ts";
 import type { EditorStyle, ZentuiConfig } from "./config.ts";
+import { editorMetadataReferences } from "./custom-variable-demand.ts";
 import {
+	type EditorDetailValues,
+	type EditorMetadataValues,
 	type EditorMetadataZones,
-	renderEditorMetadataFormatSplit,
-	sanitizeEditorMetadataText,
+	renderEditorMetadataTokens,
 } from "./editor-metadata-format.ts";
-import { collectFooterFormatReferences, parseFooterFormat } from "./footer-format.ts";
+import { type EditorRowTokens, fitEditorRow } from "./editor-positions.ts";
+import {
+	editorTemplateVariables,
+	effectiveEditorPositions,
+	type PositionedEditorStyle,
+	positionedEditorStyle,
+} from "./editor-templates.ts";
+import type { ReadonlyFormatToken } from "./footer-format.ts";
 import type { HostTemplateValues } from "./host-template-values.ts";
-import { minimalistTemplateReferences } from "./minimalist-template.ts";
 import { resolveEditorFrameRailGlyph } from "./rail-glyph.ts";
 import {
 	EDITOR_ACCENT_FALLBACK,
@@ -42,7 +50,7 @@ export type EditorMeta = {
 	cacheHitRate?: number;
 	customVariables?: ReadonlyMap<string, string>;
 	hostTemplateValues?: HostTemplateValues;
-};
+} & EditorDetailValues;
 
 export type PolishedEditorFrameOptions = {
 	width: number;
@@ -56,6 +64,8 @@ export type PolishedEditorFrameOptions = {
 	rightStatus?: string;
 	workingLineFrame?: string;
 	shellMode?: boolean;
+	/** Padding the native editor already drew around `editorLines`. */
+	paddingX?: number;
 	borderColor?: (text: string) => string;
 };
 
@@ -75,25 +85,77 @@ export function isLowRailPolishedStyle(style: EditorStyle): boolean {
 }
 
 export function editorWantsContext(config: ZentuiConfig): boolean {
-	const editor = config.components.editor;
-	if (!editor.enabled || editor.style === "accent-rail") return false;
-	if (editor.style === "minimalist")
-		return minimalistTemplateReferences(editor.styles.minimalist).has("context");
-	return collectFooterFormatReferences(
-		parseFooterFormat(sanitizeEditorMetadataText(editor.styles[editor.style].metadataFormat)),
-	).has("context");
+	const references = editorMetadataReferences(config);
+	return references.has("context") || references.has("context_percent");
 }
 
 export function selectedPolishedConfig(config: ZentuiConfig) {
-	switch (config.components.editor.style) {
-		case "opencode":
-			return config.components.editor.styles.opencode;
-		case "opencode-copy-friendly":
-			return config.components.editor.styles["opencode-copy-friendly"];
-		case "accent-rail":
-		case "minimalist":
-			return undefined;
-	}
+	const { style, styles } = config.components.editor;
+	return style === "opencode" || style === "opencode-copy-friendly" ? styles[style] : undefined;
+}
+
+/** Fits a row of the selected style's positions into the cells it has. */
+export function editorRowFitter(options: {
+	config: ZentuiConfig;
+	style: PositionedEditorStyle;
+	uiTheme: Theme;
+	modelMeta: EditorMeta;
+	thinkingLevel?: string;
+	shellMode: boolean;
+	/** Draws a whole position its own way, such as in separate chips, with the given renderer. */
+	renderPosition?: (
+		tokens: readonly ReadonlyFormatToken[],
+		render: (tokens: readonly ReadonlyFormatToken[]) => string,
+	) => string;
+}): (row: EditorRowTokens, budget: number, gap?: number) => EditorMetadataZones {
+	const { config, style, uiTheme, modelMeta, thinkingLevel, shellMode, renderPosition } = options;
+	const values: EditorMetadataValues = {
+		...modelMeta,
+		model: modelMeta.modelLabel,
+		modelId: modelMeta.modelId ?? "",
+		modelName: modelMeta.modelName ?? "",
+		provider: modelMeta.providerLabel,
+		thinking: thinkingLevel ?? "",
+		sessionName: modelMeta.sessionName ?? "",
+	};
+	const customNames = new Set(Object.keys(editorTemplateVariables(config, style).variables));
+	const render = (tokens: readonly ReadonlyFormatToken[]) =>
+		renderEditorMetadataTokens(tokens, values, uiTheme, config, shellMode);
+	return (row, budget, gap) =>
+		fitEditorRow({
+			row,
+			budget,
+			gap,
+			customNames,
+			render: renderPosition ? (tokens) => renderPosition(tokens, render) : render,
+			keepBlanks: renderPosition !== undefined,
+		});
+}
+
+/** The editor's border color, or Pi's own shell and thinking color when it should adapt. */
+export function editorBorderPainter(
+	config: ZentuiConfig,
+	uiTheme: Theme,
+	borderColor: ((text: string) => string) | undefined,
+): (text: string) => string {
+	const editor = config.components.editor;
+	const configured = (text: string) =>
+		renderStyleForSourceOrFallback(
+			uiTheme,
+			editor.colorSource,
+			componentColor(config, "editor", "border"),
+			EDITOR_BORDER_FALLBACK,
+			text,
+		);
+	if (editor.borderColorMode !== "adaptive" || typeof borderColor !== "function") return configured;
+	return (text) => {
+		try {
+			const rendered = borderColor(text);
+			return typeof rendered === "string" ? rendered : configured(text);
+		} catch {
+			return configured(text);
+		}
+	};
 }
 
 function lowRailPrompt(config: ZentuiConfig, uiTheme: Theme, reset: string): string {
@@ -109,13 +171,58 @@ function lowRailPrompt(config: ZentuiConfig, uiTheme: Theme, reset: string): str
 		: "";
 }
 
+/**
+ * Columns of one Outline frame. Pi's `editorPaddingX` moves the draft inside the native editor, so
+ * the metadata and the menu take the same padding here, on both sides.
+ */
+export type PolishedGeometry = {
+	/** Cells before the native editor's first column, and after its last. */
+	gutter: number;
+	endGutter: number;
+	/** Where draft text and command names start. */
+	contentX: number;
+	metadataX: number;
+	metadataEnd: number;
+};
+
+export function polishedGeometry(config: ZentuiConfig, paddingX = 0): PolishedGeometry {
+	if (!isLowRailPolishedStyle(config.components.editor.style)) {
+		const gutter = visibleWidth(resolveEditorFrameRailGlyph(config)) + 1;
+		const inset = gutter + paddingX;
+		return {
+			gutter,
+			endGutter: 0,
+			contentX: inset,
+			metadataX: inset,
+			metadataEnd: paddingX,
+		};
+	}
+	const icon = config.icons.editorPrompt;
+	if (icon) {
+		const gutter = visibleWidth(icon) + 1;
+		return {
+			gutter,
+			endGutter: 0,
+			contentX: gutter + paddingX,
+			metadataX: 1 + paddingX,
+			metadataEnd: paddingX,
+		};
+	}
+	// Messages and the Footer start at column one, so an unpadded draft does too.
+	const gutter = paddingX > 0 ? 0 : 1;
+	const inset = Math.max(1, paddingX);
+	return {
+		gutter,
+		endGutter: gutter,
+		contentX: inset,
+		metadataX: inset,
+		metadataEnd: inset,
+	};
+}
+
 /** Cells the rail glyph or prompt takes before the first editor column. */
 export function polishedGutterWidth(config: ZentuiConfig): number {
-	if (isLowRailPolishedStyle(config.components.editor.style)) {
-		const icon = config.icons.editorPrompt;
-		return icon ? visibleWidth(icon) + 1 : 0;
-	}
-	return visibleWidth(resolveEditorFrameRailGlyph(config)) + 1;
+	return polishedGeometry(config).gutter;
 }
 
 export function getEditorChromeWidths(
@@ -142,7 +249,6 @@ export function getEditorChromeWidths(
 		prompt,
 		promptWidth: visibleWidth(prompt),
 		rail,
-		railWidth: lowRail ? visibleWidth(prompt) : visibleWidth(rail),
 	};
 }
 
@@ -213,6 +319,54 @@ export function renderEditorBorder(
 	return `${indicator}${"─".repeat(Math.max(0, width - visibleWidth(indicator)))}`;
 }
 
+/** The top border with its positions; without any it is the plain border it always was. */
+function renderOutlineTop(options: {
+	width: number;
+	count: string | undefined;
+	workingLine: string | undefined;
+	fit: (budget: number, gap: number, only?: "right") => EditorMetadataZones;
+	renderBorder: (text: string) => string;
+}): string {
+	const { width, count, workingLine, fit, renderBorder } = options;
+	const tail = (right: string) => `${renderBorder(" ")}${right}${renderBorder(" ──")}`;
+	if (workingLine) {
+		const label = truncateToWidth(workingLine, width - 6, "…");
+		const rest = width - visibleWidth(label) - 4;
+		const indicator = count ? visibleWidth(renderEditorBorder(0, "above", count)) : 0;
+		const budget = rest - indicator - 5;
+		const { right } = budget > 0 ? fit(budget, 0, "right") : { right: "" };
+		const shown = right && visibleWidth(right) <= budget ? right : "";
+		const border = renderEditorBorder(
+			shown ? rest - visibleWidth(shown) - 4 : rest,
+			"above",
+			count,
+		);
+		return `${renderBorder("── ")}${label}${renderBorder(` ${border}`)}${shown ? tail(shown) : ""}`;
+	}
+	const head = count ? renderEditorBorder(0, "above", count) : "";
+	const lead = head ? "─ " : "── ";
+	const budget = width - visibleWidth(head) - visibleWidth(lead) - 3;
+	const zones = budget > 0 ? fit(budget, 3) : { left: "", middle: "", right: "" };
+	if (!zones.left && !zones.middle && !zones.right)
+		return renderBorder(renderEditorBorder(width, "above", count));
+	const left = truncateToWidth(zones.left, budget, "…");
+	const rightBudget = budget - visibleWidth(left) - (left ? 3 : 0);
+	const right = rightBudget > 0 ? truncateToWidth(zones.right, rightBudget, "…") : "";
+	const leftPart = left ? `${renderBorder(lead)}${left}${renderBorder(" ")}` : "";
+	const rightPart = right ? tail(right) : "";
+	const start = visibleWidth(head) + visibleWidth(leftPart);
+	const end = width - visibleWidth(rightPart);
+	const middleWidth = visibleWidth(zones.middle);
+	const centered = Math.floor((width - middleWidth) / 2);
+	// One dash on each side keeps the middle apart from its neighbours.
+	const at = Math.max(start + 2, Math.min(centered, end - middleWidth - 2));
+	const fill =
+		zones.middle && at + middleWidth + 2 <= end
+			? `${renderBorder(`${"─".repeat(at - start - 1)} `)}${zones.middle}${renderBorder(` ${"─".repeat(end - at - middleWidth - 1)}`)}`
+			: renderBorder("─".repeat(Math.max(0, end - start)));
+	return `${head ? renderBorder(head) : ""}${leftPart}${fill}${rightPart}`;
+}
+
 /** Pure Opencode frame composition shared by the live editor and settings preview. */
 export function renderPolishedEditorFrame({
 	width,
@@ -226,101 +380,48 @@ export function renderPolishedEditorFrame({
 	rightStatus,
 	workingLineFrame,
 	shellMode = false,
+	paddingX = 0,
 	borderColor,
 }: PolishedEditorFrameOptions): string[] {
 	if (width <= 2) return clampRenderedLines(editorLines, width);
 	const reset = "\x1b[0m";
-	const colorSource = config.components.editor.colorSource;
-	const { prompt, promptWidth, rail, railWidth } = getEditorChromeWidths(
-		config,
-		uiTheme,
-		reset,
-		shellMode,
-	);
-	const innerWidth = Math.max(0, width - railWidth);
-	const lowRailContinuation = " ".repeat(promptWidth);
-	const renderMetadata = (codexQuota?: CodexQuota, includeCustom = true) =>
-		renderEditorMetadataFormatSplit(
-			selectedPolishedConfig(config)?.metadataFormat ??
-				config.components.editor.styles.opencode.metadataFormat,
+	const { prompt, rail } = getEditorChromeWidths(config, uiTheme, reset, shellMode);
+	const { gutter, contentX, metadataX, metadataEnd } = polishedGeometry(config, paddingX);
+	const contentWidth = Math.max(0, width - gutter);
+	const style = positionedEditorStyle(config.components.editor.style) ?? "opencode";
+	const positions = effectiveEditorPositions(config, style);
+	const fit = editorRowFitter({ config, style, uiTheme, modelMeta, thinkingLevel, shellMode });
+	const metadataWidth = Math.max(0, width - metadataX - metadataEnd);
+	const metadata = composeEditorMetadataLine(
+		fit(
 			{
-				codexQuota,
-				model: modelMeta.modelLabel,
-				modelId: modelMeta.modelId ?? "",
-				modelName: modelMeta.modelName ?? "",
-				provider: modelMeta.providerLabel,
-				thinking: thinkingLevel ?? "",
-				fastMode: modelMeta.fastMode,
-				sessionName: modelMeta.sessionName ?? "",
-				contextPercent: modelMeta.contextPercent,
-				contextWindow: modelMeta.contextWindow,
-				inputTokens: modelMeta.inputTokens,
-				outputTokens: modelMeta.outputTokens,
-				cacheHitRate: modelMeta.cacheHitRate,
-				customVariables: includeCustom ? modelMeta.customVariables : undefined,
-				hostTemplateValues: modelMeta.hostTemplateValues,
+				left: positions.bottomLeft,
+				middle: positions.bottomMiddle,
+				right: positions.bottomRight,
 			},
-			uiTheme,
-			config,
-			shellMode,
-		);
-	let metadataZones = renderMetadata(modelMeta.codexQuota);
-	// Quota is atomic: never clip away its labels or trailing stale warning.
-	const metadataBudget = isLowRailPolishedStyle(config.components.editor.style)
-		? width - 1
-		: innerWidth;
-	const naturalWidth = () =>
-		Object.values(metadataZones).reduce((sum, zone) => sum + visibleWidth(zone), 0) +
-		Object.values(metadataZones).filter(Boolean).length -
-		1 +
-		(rightStatus ? visibleWidth(rightStatus) + 1 : 0);
-	// Configured extension values yield whole before any built-in metadata is cropped.
-	const includeCustom = naturalWidth() <= metadataBudget;
-	if (!includeCustom) metadataZones = renderMetadata(modelMeta.codexQuota, false);
-	if (modelMeta.codexQuota && naturalWidth() > metadataBudget)
-		metadataZones = renderMetadata(undefined, includeCustom);
-	const lowRailMeta = composeEditorMetadataLine(metadataZones, rightStatus, Math.max(0, width - 1));
-	const railedMeta = composeEditorMetadataLine(metadataZones, rightStatus, innerWidth);
-
-	const renderStaticBorder = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			colorSource,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	const renderBorder = (text: string) => {
-		if (
-			config.components.editor.borderColorMode !== "adaptive" ||
-			typeof borderColor !== "function"
-		) {
-			return renderStaticBorder(text);
-		}
-		try {
-			const rendered = borderColor(text);
-			return typeof rendered === "string" ? rendered : renderStaticBorder(text);
-		} catch {
-			return renderStaticBorder(text);
-		}
-	};
-	let top = renderBorder(
-		renderEditorBorder(
-			width,
-			"above",
-			config.components.editor.viewportIndicators ? viewport.above : undefined,
+			metadataWidth - (rightStatus ? visibleWidth(rightStatus) + 1 : 0),
 		),
+		rightStatus,
+		metadataWidth,
 	);
-	if (workingLineFrame && width >= MIN_WORKING_LINE_BORDER_WIDTH) {
-		const label = truncateToWidth(workingLineFrame, width - 6, "…");
-		top = `${renderBorder("── ")}${label}${renderBorder(
-			` ${renderEditorBorder(
-				width - visibleWidth(label) - 4,
-				"above",
-				config.components.editor.viewportIndicators ? viewport.above : undefined,
-			)}`,
-		)}`;
-	}
+
+	const renderBorder = editorBorderPainter(config, uiTheme, borderColor);
+	const top = renderOutlineTop({
+		width,
+		count: config.components.editor.viewportIndicators ? viewport.above : undefined,
+		workingLine: width >= MIN_WORKING_LINE_BORDER_WIDTH ? workingLineFrame : undefined,
+		fit: (budget, gap, only) =>
+			fit(
+				{
+					left: only ? [] : positions.topLeft,
+					middle: only ? [] : positions.topMiddle,
+					right: positions.topRight,
+				},
+				budget,
+				gap,
+			),
+		renderBorder,
+	});
 	const bottom = renderBorder(
 		renderEditorBorder(
 			width,
@@ -336,25 +437,28 @@ export function renderPolishedEditorFrame({
 					theme: uiTheme,
 					renderSeparator: renderBorder,
 					ownedBackground: false,
+					indent: contentX,
 				})
-			: autocompleteLines;
-	const lines = ["", ...editorLines, "", railedMeta];
+			: autocompleteLines.map((line) => `${" ".repeat(Math.max(0, contentX - 2))}${line}`);
+	const metadataRow = `${" ".repeat(metadataX - (rail ? gutter : 0))}${truncateToWidth(metadata, metadataWidth, "")}`;
 	const renderedLines = isLowRailPolishedStyle(config.components.editor.style)
 		? [
 				top,
 				"",
 				...editorLines.map(
 					(line, index) =>
-						`${index === 0 ? prompt : lowRailContinuation}${fillLine(line, innerWidth)}`,
+						`${index === 0 && prompt ? prompt : " ".repeat(gutter)}${fillLine(line, contentWidth)}`,
 				),
 				"",
-				` ${truncateToWidth(lowRailMeta, Math.max(0, width - 1), "")}`,
+				metadataRow,
 				bottom,
 				...completionLines,
 			]
 		: [
 				top,
-				...lines.map((line) => `${rail}${fillLine(line, innerWidth)}`),
+				...["", ...editorLines, "", metadataRow].map(
+					(line) => `${rail}${fillLine(line, contentWidth)}`,
+				),
 				bottom,
 				...completionLines,
 			];

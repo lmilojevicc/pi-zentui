@@ -39,6 +39,36 @@ describe("owner-local template aliases", () => {
 		expect(config.components.footer.styles.starship.variables).toEqual({ quota: key });
 		expect(config.components.footer.styles.starship.extensionColorMode).toBeUndefined();
 	});
+	it("saves only the edited positions and deletes them on reset", () => {
+		const dir = mkdtempSync(join(tmpdir(), "zentui-editor-formats-"));
+		const path = join(dir, "zentui.json");
+		try {
+			const read = () => JSON.parse(readFileSync(path, "utf8")).components.editor.styles.opencode;
+			savePolishedEditorStylePatch({ formats: { topRight: "$cost", topMiddle: "" } }, path);
+			expect(read().formats).toEqual({ topRight: "$cost", topMiddle: "" });
+			// An unrelated save must not turn the other defaults into saved positions.
+			savePolishedEditorStylePatch({ completionMenu: "native" }, path);
+			expect(read().formats).toEqual({ topRight: "$cost", topMiddle: "" });
+			savePolishedEditorStylePatch({ formats: { topRight: null, topMiddle: null } }, path);
+			expect(read().formats).toBeUndefined();
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+	it("does not freeze the format copy-friendly takes from Opencode", () => {
+		const dir = mkdtempSync(join(tmpdir(), "zentui-shared-format-"));
+		const path = join(dir, "zentui.json");
+		try {
+			savePolishedEditorStylePatch({ metadataFormat: "$model A" }, path);
+			const { styles } = savePolishedEditorStylePatch({ metadataFormat: "$model B" }, path)
+				.components.editor;
+			expect(styles["opencode-copy-friendly"].metadataFormat).toBe(
+				mergeConfig({}).components.editor.styles.opencode.metadataFormat,
+			);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
 	it("saves and resets aliases without enabling consumers or rewriting other owners", () => {
 		const dir = mkdtempSync(join(tmpdir(), "zentui-template-aliases-"));
 		const path = join(dir, "zentui.json");

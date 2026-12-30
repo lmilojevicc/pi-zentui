@@ -16,8 +16,8 @@
 
 Zentui lets you shape Pi’s interface one component at a time. Customize your editor, messages, progress display, and footer independently—use the pieces you want and leave the rest native.
 
-- **Editor** — Opencode, Opencode copy-friendly, Accent Rail, and Minimalist input treatments
-- **User messages** — framed, framed copy-friendly, compact, and labeled transcript messages
+- **Editor** — filled panels (OpenCode, Slab, Flex, Chips), lines (OpenCode Outline, Minimalist), and rails (Accent Rail, Double rail), with optional live Markdown colors
+- **User messages** — OpenCode, OpenCode Outline, Slab, Folder, Hatched header, Messenger, Compact, and Labeled, each with the time it was sent
 - **Thinking** — optional Calm tail, Steps, Rail, or Streaming private thinking renderers, without owning the Working line
 - **Working line** — optional ownership of Pi's complete in-progress row and settled turn summary
 - **Tool display** — opt-in looks for tool calls and their output, with side-by-side diffs ([reference](./docs/tool-display.md))
@@ -27,15 +27,15 @@ Editor, User messages, Thinking, Working line, Tool display, and selector border
 
 ## Highlights
 
-| Surface          | Default             | Available treatments                                                       |
-| ---------------- | ------------------- | -------------------------------------------------------------------------- |
-| Editor           | `opencode`          | Opencode, copy-friendly, Accent Rail, Minimalist                           |
-| User messages    | `framed`            | Framed, copy-friendly, Compact, Labeled                                    |
-| Thinking         | disabled (`steps`)  | Calm tail, Steps, Rail, Streaming                                          |
-| Working line     | disabled            | Five spinner presets, live tool/time/thinking/token segments, turn summary |
-| Tool display     | disabled (`blocks`) | Cards, Blocks, Tidy                                                        |
-| Footer           | `starship`          | Native, Starship, Hidden                                                   |
-| Selector borders | `zentui`            | Independent enablement and color source                                    |
+| Surface          | Default             | Available treatments                                                                  |
+| ---------------- | ------------------- | ------------------------------------------------------------------------------------- |
+| Editor           | `opencode`          | OpenCode, OpenCode Outline, Slab, Flex, Chips, Accent Rail, Double rail, Minimalist   |
+| User messages    | `framed`            | OpenCode, OpenCode Outline, Slab, Folder, Hatched header, Messenger, Compact, Labeled |
+| Thinking         | disabled (`steps`)  | Calm tail, Steps, Rail, Streaming                                                     |
+| Working line     | enabled (border)    | Five spinner presets, live tool/time/thinking/token segments, turn summary            |
+| Tool display     | disabled (`blocks`) | Cards, Blocks, Tidy                                                                   |
+| Footer           | `starship`          | Native, Starship, Hidden                                                              |
+| Selector borders | `zentui`            | Independent enablement and color source                                               |
 
 The Starship Footer shows directory, Git, runtime, context, tokens, and cost. Optional segments include model/provider, package version, session duration, `user@host`, time, OS, Git commit, Git metrics, and third-party extension statuses. The layout is segment-driven by default and supports a complete Starship-style format template.
 
@@ -46,6 +46,8 @@ Zentui detects a broad set of runtime and language modules, preserves Nerd Font 
 ## Screenshots
 
 ### Editors
+
+Most of the filled styles are newer than these pictures; `/zentui` previews every style before you leave it.
 
 <h4 align="center"><code>opencode</code></h4>
 
@@ -155,9 +157,9 @@ npm run omp:install-local
 
 OMP loads `omp.ts` through the package's `omp.extensions` manifest; Pi keeps its existing entrypoint. Configuration is separate: `~/.omp/agent/zentui.json` by default, or the active OMP profile's agent directory.
 
-On OMP, Zentui provides the **Editor** and the **Footer**, independently of each other. The editor is a **Zentui** composer shape in all four styles (Opencode, copy-friendly, Accent Rail, Minimalist); OMP keeps its own input and autocomplete. The Starship footer draws below the composer. User messages, Thinking, Working line, Tool display and selector borders are Pi-only, and saved values for them are not rewritten.
+On OMP, Zentui provides the **Editor** and the **Footer**, independently of each other. The editor is a **Zentui** composer shape in every style, with live Markdown; OMP keeps its own input and autocomplete. The Starship footer draws below the composer. User messages, Thinking, Working line, Tool display and selector borders are Pi-only, and saved values for them are not rewritten.
 
-`/zentui` on OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden`, and `preset <opencode|opencode-copy-friendly|rail|minimalist>`. The interactive settings panel is Pi-only. See [OMP compatibility](./docs/configuration.md#oh-my-pi-compatibility) for the exact differences from Pi.
+`/zentui` on OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden`, and `preset <id>`. The interactive settings panel is Pi-only. See [OMP compatibility](./docs/configuration.md#oh-my-pi-compatibility) for the exact differences from Pi.
 
 ## Configure
 
@@ -171,20 +173,25 @@ Run `/zentui` inside Pi to configure Appearance, Editor, User messages, Thinking
 
 Choose **Appearance → Preset** in `/zentui`, or run `/zentui preset <id>`:
 
-| ID                       | Editor (enabled)         | Footer                 | User messages           |
-| ------------------------ | ------------------------ | ---------------------- | ----------------------- |
-| `opencode`               | Opencode                 | Starship               | Framed                  |
-| `opencode-copy-friendly` | Opencode (copy-friendly) | Starship               | Framed (copy-friendly)  |
-| `rail`                   | Accent Rail              | Starship               | Compact (accent rail)   |
-| `minimalist`             | Minimalist               | Hidden (statuses only) | Zentui styling disabled |
+| ID                       | Editor (enabled)                 | Footer                 | User messages                    |
+| ------------------------ | -------------------------------- | ---------------------- | -------------------------------- |
+| `opencode-filled`        | OpenCode                         | Starship               | OpenCode                         |
+| `opencode`               | OpenCode Outline                 | Starship               | OpenCode Outline                 |
+| `opencode-copy-friendly` | OpenCode Outline (copy-friendly) | Starship               | OpenCode Outline (copy-friendly) |
+| `slab`                   | Slab                             | Starship               | Slab                             |
+| `flex`                   | Flex                             | Starship               | Slab                             |
+| `chips`                  | Chips                            | Starship               | Slab                             |
+| `rail`                   | Accent Rail                      | Starship               | Compact                          |
+| `double-rail`            | Double rail                      | Starship               | Slab                             |
+| `minimalist`             | Minimalist                       | Hidden (statuses only) | Slab with padding                |
 
-Presets apply once, saving only these component selections. Colors, color sources, style options, icons, Footer segments/formats, selector borders, Working line, and Thinking remain unchanged. Minimalist preserves the dormant message style and leaves Pi's native message presentation alone. Hidden suppresses main Footer segments, not allowed extension statuses; it is not Native.
+Presets apply once, saving only these component selections and, with Slab messages, their padding. Colors, color sources, other style options, icons, Footer segments/formats, selector borders, Working line, and Thinking remain unchanged. Hidden suppresses main Footer segments, not allowed extension statuses; it is not Native.
 
-The displayed preset is derived from your current selections: individual changes may show **Custom**, and returning to a matching combination restores its name. No `preset` config key is saved or reapplied at startup. Defaults are unchanged and match Opencode. Selecting a preset keeps settings open for further adjustments. Editor installation waits until the panel closes; if editor ownership prevents application, the saved choice may require reloading Pi.
+The displayed preset is derived from your current selections: individual changes may show **Custom**, and returning to a matching combination restores its name. No `preset` config key is saved or reapplied at startup. Defaults are unchanged and match OpenCode Outline. Selecting a preset keeps settings open for further adjustments. Editor installation waits until the panel closes; if editor ownership prevents application, the saved choice may require reloading Pi.
 
 ### Minimal overrides
 
-Installation enables Opencode Editor, Framed User messages, Zentui selector borders, and Starship Footer. Working line and Thinking remain disabled. Missing fields retain those defaults; there is no automatic migration. Auto icons use Nerd glyphs for iTerm2, WezTerm, Ghostty, Kitty, and Alacritty environment signals, and otherwise fall back to ASCII. Set `ZENTUI_NERD_FONTS=1` or `0` to override Auto. These environment heuristics cannot detect whether a Nerd Font is installed or configured; explicit `nerd` and `ascii` modes always win. ASCII changes icons, not the entire UI.
+Installation enables the OpenCode Outline Editor and messages, Zentui selector borders, the Working line in the Editor's border, and Starship Footer. Thinking and Tool display remain disabled. Missing fields retain those defaults; there is no automatic migration. Auto icons use Nerd glyphs for iTerm2, WezTerm, Ghostty, Kitty, and Alacritty environment signals, and otherwise fall back to ASCII. Set `ZENTUI_NERD_FONTS=1` or `0` to override Auto. These environment heuristics cannot detect whether a Nerd Font is installed or configured; explicit `nerd` and `ascii` modes always win. ASCII changes icons, not the entire UI.
 
 Change only what you need. For example, this changes only the Editor's accent:
 
@@ -198,18 +205,18 @@ Change only what you need. For example, this changes only the Editor's accent:
 
 Each owner's **Color overrides** action edits raw styles independently. **Reset / inherit** deletes the local key; an empty string intentionally removes styling. Shared `colors` remain live historical fallbacks before **and after** migration. Color sources remain independent too.
 
-The vertical rail glyph is configurable per surface as well. `components.editor.rail` owns the editor rail and `components.userMessages.rail` owns the rail of previous messages; neither rewrites the other:
+Each style that draws a rail has its own icon, so changing one leaves the others alone:
 
 ```json
 {
 	"components": {
-		"editor": { "rail": "┃" },
-		"userMessages": { "rail": "▌" }
+		"editor": { "styles": { "accent-rail": { "railGlyph": "┃" } } },
+		"userMessages": { "styles": { "compact": { "railGlyph": "▌" } } }
 	}
 }
 ```
 
-Common glyphs are `│`, `┃`, `▎`, `▌`, and `|`. Each glyph must fit one terminal cell; unusable values fall back to the owner's default. `components.editor.asciiRail` and `components.userMessages.asciiRail` override the same rail while the effective icon mode is `ascii`. `/zentui` exposes the same choice as **Rail glyph** in the Editor and User messages sections. See [Rail glyphs](https://github.com/lmilojevicc/pi-zentui/blob/main/docs/configuration.md#rail-glyphs).
+Common glyphs are `│`, `┃`, `▎`, `▍`, `▌`, and `|`. Each glyph must fit one terminal cell; unusable values fall back to the default. `/zentui` has the same choice as **Rail icon** in the Editor and User messages sections. The older `components.<owner>.rail` and `asciiRail` keys still work. See [Rail glyphs](https://github.com/lmilojevicc/pi-zentui/blob/main/docs/configuration.md#rail-glyphs).
 
 To adopt **only User messages**, explicitly leave the other default-enabled surfaces alone:
 

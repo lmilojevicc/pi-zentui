@@ -8,7 +8,7 @@ import {
 } from "../extensions/zentui/omp-composer";
 import { OMP_FOOTER_WIDGET } from "../extensions/zentui/omp-footer";
 import { hostDrawsStatusBar } from "../extensions/zentui/omp-host-status";
-import { getEditorChromeWidths, polishedGutterWidth } from "../extensions/zentui/polished-frame";
+import { polishedGutterWidth } from "../extensions/zentui/polished-frame";
 import { truncateToWidth, visibleWidth } from "../extensions/zentui/text-width";
 
 vi.mock("@oh-my-pi/pi-ai", () => ({
@@ -26,7 +26,17 @@ const theme = {
 	style: (_tokens: string, text: string) => text,
 	symbols: { box: {} },
 };
-const styles = ["opencode", "opencode-copy-friendly", "accent-rail", "minimalist"] as const;
+const styles = [
+	"opencode-filled",
+	"slab",
+	"flex",
+	"chips",
+	"opencode",
+	"opencode-copy-friendly",
+	"accent-rail",
+	"double-rail",
+	"minimalist",
+] as const;
 
 function snapshot(): OmpComposerSnapshot {
 	return {
@@ -93,8 +103,44 @@ describe("OMP composer shape", () => {
 		const { rows, shape } = paint(style, 40, ["a"]);
 		const content = rows.find((row) => plain(row).includes("a"));
 		expect(visibleWidth(content ?? "")).toBe(40);
-		expect(shape.sideWidth(0)).toBe(style === "minimalist" ? 2 : 0);
+		expect(shape.sideWidth(0)).toBe(
+			["minimalist", "opencode-filled", "slab", "flex", "chips", "double-rail"].includes(style)
+				? 2
+				: 0,
+		);
 	});
+
+	it.each(["opencode-filled", "slab", "flex", "chips", "double-rail"] as const)(
+		"%s draws the rows between the first and the last without the session's details",
+		(style) => {
+			let asked = 0;
+			const config = mergeConfig({ components: { editor: { style } } });
+			const shape = createZentuiComposerShape({
+				config,
+				nativeStatus: false,
+				snapshot: () => {
+					asked += 1;
+					return { ...snapshot(), inputText: "!ls" };
+				},
+			});
+			const width = 60;
+			const text = "a".padEnd(width - 2 * shape.sideWidth(0) - (shape.gutter?.length ?? 0));
+			const draw = (first: boolean, last: boolean) => {
+				const row = shape.row({
+					...(chrome(width) as object),
+					text,
+					pad: "",
+					first,
+					last,
+				} as never);
+				return Array.isArray(row) ? row : [...row.rows];
+			};
+			const first = draw(true, false).at(-1);
+			expect(asked).toBe(1);
+			expect(draw(false, false)).toEqual([first]);
+			expect(asked).toBe(1);
+		},
+	);
 
 	it("puts the metadata line after the last polished row, never before it", () => {
 		const { rows } = paint("opencode", 80, ["one", "two"]);
@@ -108,11 +154,8 @@ describe("OMP composer shape", () => {
 		"%s gutter matches the rail the frame renderer draws",
 		(style) => {
 			const config = mergeConfig({ components: { editor: { style } } });
-			if (style !== "accent-rail") {
-				expect(polishedGutterWidth(config)).toBe(
-					getEditorChromeWidths(config, theme as never, "").railWidth,
-				);
-			}
+			if (style !== "accent-rail")
+				expect(polishedGutterWidth(config)).toBe(style === "opencode" ? 2 : 1);
 			expect(paint(style, 50, ["x"]).gutter).toBe(
 				style === "accent-rail" ? 2 : polishedGutterWidth(config),
 			);
@@ -122,7 +165,10 @@ describe("OMP composer shape", () => {
 	it.each(styles)("%s draws OMP's status line last only while the footer is native", (style) => {
 		const native = paint(style, 60, ["one", "two"], true);
 		const plainRows = paint(style, 60, ["one", "two"]);
-		expect(native.bottom).toBe(STATUS);
+		// OMP draws it for the width between the margins; a panel puts it back between its own.
+		expect(native.bottom?.trim()).toBe(STATUS);
+		const panel = ["opencode-filled", "slab", "flex", "chips", "double-rail"].includes(style);
+		expect(native.bottom).toHaveLength(STATUS.length + (panel ? 4 : 0));
 		// The frame is unchanged; its bottom edge only moves above the status line.
 		expect([native.top, ...native.rows]).toEqual(
 			[plainRows.top, ...plainRows.rows, plainRows.bottom].filter(
@@ -169,6 +215,7 @@ async function load(settings?: object) {
 
 function session() {
 	const requestRender = vi.fn();
+	const removeDecorator = vi.fn();
 	const widgets = new Map<string, Rows>();
 	const ctx = {
 		hasUI: true,
@@ -178,7 +225,7 @@ function session() {
 		getContextUsage: () => ({ tokens: 10_000, contextWindow: 200_000, percent: 5 }),
 		sessionManager: { getSessionName: () => "", getEntries: () => [], getBranch: () => [] },
 		ui: {
-			composer: { setShape: vi.fn() },
+			composer: { setShape: vi.fn(), addDecorator: vi.fn(() => removeDecorator) },
 			notify: vi.fn(),
 			getEditorText: () => "",
 			setWidget: vi.fn(
@@ -193,7 +240,7 @@ function session() {
 			),
 		},
 	};
-	return { ctx, requestRender, widget: () => widgets.get(OMP_FOOTER_WIDGET) };
+	return { ctx, requestRender, removeDecorator, widget: () => widgets.get(OMP_FOOTER_WIDGET) };
 }
 
 describe("OMP entry", () => {
@@ -216,6 +263,17 @@ describe("OMP entry", () => {
 		expect(ctx.ui.composer.setShape).toHaveBeenLastCalledWith("zentui");
 		await emit("session_shutdown", ctx);
 		expect(ctx.ui.composer.setShape).toHaveBeenLastCalledWith(undefined);
+	});
+
+	it("keeps exactly one Live Markdown decorator while a session runs", async () => {
+		const { emit, ctx, removeDecorator } = await start();
+		const { addDecorator } = ctx.ui.composer;
+		expect(addDecorator).toHaveBeenCalledTimes(1);
+		await emit("session_switch", ctx);
+		expect(addDecorator).toHaveBeenCalledTimes(2);
+		expect(removeDecorator).toHaveBeenCalledTimes(1);
+		await emit("session_shutdown", ctx);
+		expect(removeDecorator).toHaveBeenCalledTimes(2);
 	});
 
 	it("draws the shared Starship footer in a widget and removes it on shutdown", async () => {

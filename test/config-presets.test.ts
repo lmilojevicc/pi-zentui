@@ -118,14 +118,16 @@ describe("atomic component preset persistence", () => {
 				const result = saveComponentPreset(value, path);
 				const expected = structuredClone(initial);
 				for (const owner of ["editor", "userMessages", "footer"] as const)
-					Object.assign(expected.components[owner], value.components[owner]);
-				if (value.components.userMessages.style !== undefined)
-					Reflect.deleteProperty(expected.components.userMessages.styles.framed, "copyFriendly");
+					Object.assign(expected.components[owner], value.components[owner], {
+						styles: {
+							...initial.components[owner].styles,
+							...(owner === "userMessages" ? value.components.userMessages.styles : {}),
+						},
+					});
+				Reflect.deleteProperty(expected.components.userMessages.styles.framed, "copyFriendly");
 				expect(raw(path)).toEqual(expected);
 				expect(hasUnsupportedComponentStyle(result, "selectorBorders")).toBe(true);
-				expect(hasUnsupportedComponentStyle(result, "userMessages")).toBe(
-					value.id === "minimalist",
-				);
+				expect(hasUnsupportedComponentStyle(result, "userMessages")).toBe(false);
 				expect(matchingComponentPreset(result)?.id).toBe(value.id);
 			});
 		},
@@ -175,18 +177,19 @@ describe("atomic component preset persistence", () => {
 		);
 	});
 
-	it("preserves the dormant migrated copy-friendly message style for Minimalist", () => {
-		withConfig(
-			{ components: { userMessages: { styles: { framed: { copyFriendly: true } } } } },
-			(path) => {
-				const result = saveComponentPreset(preset("minimalist"), path);
-				expect(result.components.userMessages.style).toBe("framed-copy-friendly");
-				expect(raw(path).components.userMessages).toEqual({
-					enabled: false,
-					styles: { framed: { copyFriendly: true } },
-				});
-			},
-		);
+	it("gives each preset with Slab messages its own padding, and keeps the rest of the style", () => {
+		const saved = { padded: false, future: 1 };
+		withConfig({ components: { userMessages: { styles: { slab: saved } } } }, (path) => {
+			const slab = () => raw(path).components.userMessages.styles.slab;
+			expect(
+				saveComponentPreset(preset("minimalist"), path).components.userMessages.styles.slab,
+			).toEqual({ padded: true });
+			expect(slab()).toEqual({ padded: true, future: 1 });
+			saveComponentPreset(preset("rail"), path);
+			expect(slab()).toEqual({ padded: true, future: 1 });
+			saveComponentPreset(preset("slab"), path);
+			expect(slab()).toEqual({ padded: false, future: 1 });
+		});
 	});
 
 	it("uses fresh disk state rather than a stale resolved snapshot", () => {
