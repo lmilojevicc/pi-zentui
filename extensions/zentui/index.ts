@@ -123,6 +123,7 @@ import { FooterTelemetryController } from "./telemetry.ts";
 import { ThinkingExperimentalController } from "./thinking-experimental.ts";
 import { createToolDisplayController } from "./tool-display/controller.ts";
 import { toolDisplayHighlighter } from "./tool-display/host.ts";
+import { createTerminalColorQuery } from "./tool-display/terminal-colors.ts";
 import { SCRIPT_DIFFS_ENTRY_TYPE } from "./tool-display/looks/script-diffs.ts";
 import { PendingPreimages } from "./tool-display/pending.ts";
 import { renderTurnSummaryEntry } from "./turn-summary-entry.ts";
@@ -251,6 +252,14 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	// Register one neutral resolver before transcript restoration; the live getter is
 	// reloaded synchronously on session_start. No execution registration is replaced.
 	if (!host.skinOnly) toolDisplay.install();
+	const terminalColorQuery = createTerminalColorQuery();
+	// Asked again when the user submits a message, because terminals don't report every theme change.
+	// Not on agent_start: a run can start while an external editor owns the terminal, which would
+	// then receive the replies as typed text.
+	const refreshTerminalColors = (ctx: ExtensionContext) => {
+		if (!host.skinOnly && isTuiContext(ctx) && currentConfig.components.toolDisplay.enabled)
+			terminalColorQuery.refresh(ctx);
+	};
 	// Keep the capability guard defensive for hosts with incomplete extension APIs.
 	if (!host.skinOnly && typeof pi.registerEntryRenderer === "function") {
 		pi.registerEntryRenderer(TURN_SUMMARY_ENTRY_TYPE, (entry, options, theme) =>
@@ -1621,6 +1630,8 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		currentConfig = scopeConfig(loadConfig());
 		extensionStatuses.dispose();
 		if (!host.skinOnly && isTuiContext(ctx)) extensionStatuses.install(ctx.ui);
+		terminalColorQuery.dispose();
+		refreshTerminalColors(ctx);
 		if (!host.skinOnly) thinkingExperimental.startSession(ctx);
 		if (!sessionLifecycle.isCurrent(lifecycleGeneration)) return;
 		liveContext.clear();
@@ -1786,8 +1797,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			return thinkingExperimental.reconcile();
 		},
 		getToolDisplayStatus: () => toolDisplay.status(),
-		setToolDisplayComponent(patch, _ctx) {
+		setToolDisplayComponent(patch, ctx) {
 			currentConfig = scopeConfig(saveToolDisplayComponentPatch(patch));
+			if (patch.enabled) refreshTerminalColors(ctx);
 			toolDisplay.clearPending();
 			const status = toolDisplay.status();
 			return { applied: true, reason: status.reason };
@@ -1904,6 +1916,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	});
 
 	pi.on("session_shutdown", async (event, ctx) => {
+		terminalColorQuery.dispose();
 		toolDisplay.clearPending();
 		if (event.reason === "reload" || event.reason === "quit") toolDisplay.dispose();
 		unsubscribeHostProjectChanges();
@@ -1932,6 +1945,10 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 			noteLiveUserMessage(event.message);
 			thinkingExperimental.beginMessage(event);
 		});
+
+	pi.on("input", (event, ctx) => {
+		if (event.source === "interactive") refreshTerminalColors(ctx);
+	});
 
 	pi.on("agent_start", (event, ctx) => {
 		liveContext.clear();
