@@ -320,6 +320,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	let projectRefreshActive = false;
 	let projectDemandServed: ReadonlySet<string> = new Set();
 	let activeTuiContext: ExtensionContext | undefined;
+	let hostCompacting = false;
+	/** From a reply's start to the turn's end, when Pi never shows a retry or compaction. */
+	let replyActive = false;
 	const isOwnedEditorFactory = (factory: EditorFactory | undefined) =>
 		(factory as ZentuiEditorFactory | undefined)?.[ZENTUI_EDITOR_OWNER] === editorOwnerToken;
 	const effectiveEditorEnabled = () =>
@@ -444,6 +447,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				visibleEditor()?.canEmbedWorkingLineBorder(),
 			);
 		},
+		() => hostCompacting || visibleEditor()?.hasActiveNonWorkingHostStatus() === true,
 	);
 	if (!host.skinOnly)
 		workingLine.setRequestRender(() => {
@@ -1075,6 +1079,51 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		}
 	};
 
+	const setHostCompacting = (active: boolean, ctx?: ExtensionContext) => {
+		if (host.skinOnly || hostCompacting === active) return;
+		hostCompacting = active;
+		const current = ctx ?? activeTuiContext;
+		if (!current || !sessionLifecycle.isCurrent()) return;
+		workingLine.reconcile(current);
+		requestEditorRepaint();
+	};
+
+	/**
+	 * Moves Pi's working message to its own row when the editor loses focus, and back on return. Going
+	 * back waits for a reply, since showing it at another time could replace Pi's retry or compaction.
+	 */
+	const rerouteWorkingHostStatus = (editor: PolishedEditor | WrappedPolishedEditor) => {
+		const leaving = !editor.focused && editor.hostStatusKind() === "working";
+		const returning =
+			editor.focused &&
+			editor.workingStatusRerouted &&
+			replyActive &&
+			// The Working line owns the row's visibility and never needs it in the editor.
+			!currentConfig.components.workingLine.enabled;
+		if ((!leaving && !returning) || !activeTuiContext) return;
+		editor.workingStatusRerouted = leaving;
+		if (returning && editor.hostStatusKind() === "working") return;
+		const ui = activeTuiContext.ui as { setWorkingVisible?: (visible: boolean) => void };
+		if (typeof ui.setWorkingVisible !== "function") return;
+		try {
+			ui.setWorkingVisible(false);
+			ui.setWorkingVisible(true);
+		} catch {
+			// Rerouting a working status is best-effort.
+		}
+	};
+
+	const editorHostStatusChanged = (
+		editor: PolishedEditor | WrappedPolishedEditor,
+		generation: number,
+	) => {
+		if (!isVisibleEditor(editor, generation) || !activeTuiContext || !workingLineSessionReady)
+			return;
+		rerouteWorkingHostStatus(editor);
+		if (!host.skinOnly) workingLine.reconcile(activeTuiContext);
+		requestEditorRepaint();
+	};
+
 	const editorWorkingLineFrame = (
 		editor: PolishedEditor | WrappedPolishedEditor,
 		generation: number,
@@ -1150,6 +1199,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				},
 				() => editorBorderCapabilityChanged(editor, generation),
 				() => editorMetadataDecorationChanged(editor, generation),
+				() => editorHostStatusChanged(editor, generation),
 			);
 			registerConstructedEditor(ctx, factory, generation, editor, tui);
 			return editor;
@@ -1181,6 +1231,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				},
 				() => editorBorderCapabilityChanged(editor, generation),
 				() => editorMetadataDecorationChanged(editor, generation),
+				() => editorHostStatusChanged(editor, generation),
 			);
 			registerConstructedEditor(ctx, factory, generation, editor, tui);
 			return editor;
@@ -1617,6 +1668,8 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		// A new generation must not expose or route extension segments through the previous
 		// session while TUI startup is in progress.
 		workingLineSessionReady = false;
+		hostCompacting = false;
+		replyActive = false;
 		if (!host.skinOnly) workingLineExtensions.invalidate();
 		if (activeTuiContext) {
 			if (!host.skinOnly) workingLine.dispose(activeTuiContext);
@@ -1926,6 +1979,8 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		usageTotals.invalidate();
 		footerTelemetry.reset();
 		workingLineSessionReady = false;
+		hostCompacting = false;
+		replyActive = false;
 		if (!host.skinOnly) thinkingExperimental.shutdown();
 		liveContext.clear();
 		interactionMetrics.shutdown();
@@ -1944,6 +1999,11 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		pi.on("message_start", (event) => {
 			noteLiveUserMessage(event.message);
 			thinkingExperimental.beginMessage(event);
+			if (event.message.role !== "assistant") return;
+			replyActive = true;
+			// The editor may have got the focus back since the last reply.
+			const editor = visibleEditor();
+			if (editor?.focused) rerouteWorkingHostStatus(editor);
 		});
 
 	pi.on("input", (event, ctx) => {
@@ -1951,6 +2011,9 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	});
 
 	pi.on("agent_start", (event, ctx) => {
+		// Pi shows a new working message for this run, in the editor when that has the focus.
+		const editor = visibleEditor();
+		if (editor?.focused) editor.workingStatusRerouted = false;
 		liveContext.clear();
 		const { interactionStarted } = interactionMetrics.agentStart();
 		liveMetadata.startAgent(interactionStarted);
@@ -1963,9 +2026,13 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		liveMetadata.startResponse();
 		interactionMetrics.turnStart();
 		summaryRate.turnStart();
+		// Behind a dialog, Pi is about to show its working message in its own row.
+		const editor = visibleEditor();
+		if (editor && !editor.focused) editor.workingStatusRerouted = true;
 		if (!host.skinOnly) workingLine.startTurn(ctx);
 	});
 	pi.on("agent_end", (event, ctx) => {
+		replyActive = false;
 		suspendTokenRate();
 		if (!host.skinOnly) thinkingExperimental.endAgent();
 		liveContext.clear();
@@ -2097,6 +2164,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	if (!host.skinOnly) {
 		// After the turn's results are saved, so the entries never sit between a call and its result.
 		pi.on("turn_end", () => {
+			replyActive = false;
 			for (const script of toolDisplay.takeScriptDiffs()) {
 				try {
 					pi.appendEntry(SCRIPT_DIFFS_ENTRY_TYPE, script);
@@ -2105,7 +2173,11 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 				}
 			}
 		});
-		pi.on("session_before_compact", clearTokenRate);
+		pi.on("session_before_compact", (_event, ctx) => {
+			clearTokenRate();
+			setHostCompacting(true, ctx);
+		});
+		pi.on("session_compact_failed", (_event, ctx) => setHostCompacting(false, ctx));
 		pi.on("session_before_switch", () => {
 			toolDisplay.clearPending();
 			clearTokenRate();
@@ -2115,6 +2187,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	}
 	pi.on("session_compact", (event, ctx) => {
 		clearTokenRate();
+		setHostCompacting(false, ctx);
 		liveContext.clear();
 		syncInteractiveAndProjectStateWithUsage(event, ctx);
 	});

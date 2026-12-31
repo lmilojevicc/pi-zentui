@@ -49,6 +49,7 @@ export class EditorMouseForwarder {
 	private width?: number;
 	private height?: number;
 	private rows?: Map<number, RowTranslation>;
+	private leadingRows = 0;
 	private pendingBounds?: { width: number; height: number };
 	private captured?: RowTranslation;
 
@@ -57,10 +58,11 @@ export class EditorMouseForwarder {
 		return lines;
 	}
 
-	rendered(lines: string[]): string[] {
+	rendered(lines: string[], leadingRows = 0): string[] {
 		this.width = this.pendingBounds?.width;
 		this.height = this.pendingBounds?.height;
 		this.rows = translations.get(lines);
+		this.leadingRows = this.rows ? 0 : Math.max(0, leadingRows);
 		return lines;
 	}
 
@@ -71,13 +73,15 @@ export class EditorMouseForwarder {
 	): EditorMouseResult | undefined {
 		const row = this.rows ? (this.rows.get(event.y) ?? this.captured) : undefined;
 		if (this.rows && !row) return undefined;
+		if (!this.rows && !this.captured && this.leadingRows > 0 && event.y < this.leadingRows)
+			return undefined;
 		const translated =
 			this.width === undefined
 				? event
 				: {
 						...event,
 						x: event.x + (row?.x ?? 0),
-						y: event.y + (row?.y ?? 0),
+						y: event.y + (row?.y ?? -this.leadingRows),
 						width: this.width,
 						height: this.height ?? event.height,
 					};

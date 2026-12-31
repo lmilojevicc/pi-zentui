@@ -1154,6 +1154,231 @@ function editorHarness(wrapped = false) {
 	};
 }
 
+/** Pi's status ownership from InteractiveMode: one indicator, in the editor or in a row of its own. */
+function hostStatus(h: ReturnType<typeof editorHarness>) {
+	const labels: Record<string, string> = {
+		working: "Pi is working",
+		compaction: "Compacting context...",
+		retry: "Retrying (1/3)...",
+	};
+	let active: string | undefined;
+	let row: string | undefined;
+	const embed = (indicator: object | undefined) => {
+		const editor = h.editor as unknown as {
+			embedWorkingStatus?: boolean;
+			setWorkingStatusIndicator?: (indicator: object | undefined) => void;
+		};
+		if (editor.embedWorkingStatus !== true) return false;
+		editor.setWorkingStatusIndicator?.(indicator);
+		return true;
+	};
+	const clear = (kind: string) => {
+		if (active !== kind) return;
+		active = row = undefined;
+		embed(undefined);
+	};
+	const show = (kind: string) => {
+		const label = required(labels[kind]);
+		active = kind;
+		row = undefined;
+		embed(undefined);
+		const embedded = embed({
+			kind,
+			render: () => ["", ` ${label}`],
+			renderInBorder: () => label,
+			renderSpinnerInBorder: () => "*",
+		});
+		if (!embedded) row = label;
+	};
+	let streaming = false;
+	h.visible.mockImplementation((visible: boolean) => {
+		if (!visible) clear("working");
+		else if (streaming && active !== "working") show("working");
+	});
+	return {
+		show,
+		clear,
+		get row() {
+			return row;
+		},
+		set streaming(value: boolean) {
+			streaming = value;
+		},
+		async focus(value: boolean) {
+			h.editor.focused = value;
+			await Promise.resolve();
+		},
+	};
+}
+
+describe.each([false, true])("Pi's own status messages (wrapped editor: %s)", (wrapped) => {
+	beforeEach(() => {
+		runtime.editorEnabled = true;
+		runtime.placement = "border";
+		vi.useFakeTimers();
+	});
+	afterEach(() => {
+		vi.clearAllTimers();
+		vi.useRealTimers();
+	});
+
+	async function run(style: typeof runtime.editorStyle) {
+		runtime.editorStyle = style;
+		const handlers = loadExtension();
+		const h = editorHarness(wrapped);
+		const pi = hostStatus(h);
+		await emit(handlers, "session_start", h.ctx);
+		pi.streaming = true;
+		pi.show("working");
+		await emit(handlers, "agent_start", h.ctx);
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
+		await reply(handlers, h);
+		return { handlers, h, pi };
+	}
+	const reply = (handlers: LoadedHandlers, h: ReturnType<typeof editorHarness>) =>
+		emit(handlers, "message_start", h.ctx, { message: { role: "assistant", content: [] } });
+
+	it.each(["opencode", "minimalist"] as const)(
+		"moves Pi's working message out of the %s border for a dialog and back after it",
+		async (style) => {
+			runtime.enabled = false;
+			const { handlers, h, pi } = await run(style);
+			for (let dialog = 0; dialog < 2; dialog++) {
+				expect(h.render()[0]).toContain("Pi is working");
+				expect(pi.row).toBeUndefined();
+				await pi.focus(false);
+				expect(pi.row).toBe("Pi is working");
+				expect(h.render().join("\n")).not.toContain("Pi is working");
+				await pi.focus(true);
+			}
+			expect(h.render()[0]).toContain("Pi is working");
+			await emit(handlers, "session_shutdown", h.ctx);
+		},
+	);
+
+	it.each(
+		(["retry", "compaction"] as const).flatMap((kind) =>
+			(["before", "after"] as const).map((opened) => [kind, opened] as const),
+		),
+	)(
+		"keeps a %s message when a dialog opened %s the turn's end closes, then moves the next working message back",
+		async (kind, opened) => {
+			runtime.enabled = false;
+			const { handlers, h, pi } = await run("opencode");
+			if (opened === "before") await pi.focus(false);
+			await emit(handlers, "turn_end", h.ctx);
+			if (kind === "retry") await emit(handlers, "agent_end", h.ctx, { messages: [] });
+			// Pi still shows its working message while the handlers run.
+			if (opened === "after") await pi.focus(false);
+			expect(pi.row).toBe("Pi is working");
+			// Pi shows compaction before it asks extensions, so Zentui may not know about it yet.
+			pi.show(kind);
+			const label = pi.row;
+			expect(label).toMatch(/Retrying|Compacting/);
+			await pi.focus(true);
+			expect(pi.row).toBe(label);
+			expect(h.render().join("\n")).not.toContain("Pi is working");
+
+			pi.clear(kind);
+			expect(h.render().join("\n")).not.toContain("Pi is working");
+			if (kind === "retry") await emit(handlers, "agent_start", h.ctx);
+			await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+			pi.show("working");
+			await reply(handlers, h);
+			expect(h.render()[0]).toContain("Pi is working");
+			expect(pi.row).toBeUndefined();
+			await emit(handlers, "session_shutdown", h.ctx);
+		},
+	);
+
+	it.each(["working", "retry"] as const)(
+		"moves the working message of a run that started behind a dialog into the border, opened during %s",
+		async (kind) => {
+			runtime.enabled = false;
+			const { handlers, h, pi } = await run("opencode");
+			if (kind === "working") await pi.focus(false);
+			await emit(handlers, "turn_end", h.ctx);
+			await emit(handlers, "agent_end", h.ctx, { messages: [] });
+			pi.show("retry");
+			await pi.focus(false);
+			await emit(handlers, "agent_start", h.ctx);
+			await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
+			pi.show("working");
+			await reply(handlers, h);
+			expect(pi.row).toBe("Pi is working");
+			await pi.focus(true);
+			expect(pi.row).toBeUndefined();
+			expect(h.render()[0]).toContain("Pi is working");
+			await emit(handlers, "session_shutdown", h.ctx);
+		},
+	);
+
+	it("moves the working message back with the next reply when the dialog closed between turns", async () => {
+		runtime.enabled = false;
+		const { handlers, h, pi } = await run("opencode");
+		await pi.focus(false);
+		await emit(handlers, "turn_end", h.ctx);
+		await pi.focus(true);
+		expect(pi.row).toBe("Pi is working");
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+		await reply(handlers, h);
+		expect(pi.row).toBeUndefined();
+		expect(h.render()[0]).toContain("Pi is working");
+		await emit(handlers, "session_shutdown", h.ctx);
+	});
+
+	it("keeps a compaction that Pi starts within a turn, before its request", async () => {
+		runtime.enabled = false;
+		const { handlers, h, pi } = await run("opencode");
+		await emit(handlers, "turn_end", h.ctx);
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+		await pi.focus(false);
+		// Another extension's handler can keep Zentui from hearing about it for a while.
+		pi.show("compaction");
+		await pi.focus(true);
+		expect(pi.row).toBe("Compacting context...");
+		pi.clear("compaction");
+		pi.show("working");
+		await reply(handlers, h);
+		expect(h.render()[0]).toContain("Pi is working");
+		await emit(handlers, "session_shutdown", h.ctx);
+	});
+
+	it.each(["session_compact", "session_compact_failed"])(
+		"gives the border to a compaction during a run and back to the Working line on %s",
+		async (outcome) => {
+			const { handlers, h, pi } = await run("opencode");
+			expect(h.render()[0]).toContain("Stable");
+			await emit(handlers, "session_before_compact", h.ctx);
+			pi.show("compaction");
+			await Promise.resolve();
+			for (let tick = 0; tick < 3; tick++) {
+				expect(h.render()[0]).toContain("Compacting context...");
+				expect(h.render().join("\n")).not.toContain("Stable");
+				vi.advanceTimersByTime(300);
+			}
+			await pi.focus(false);
+			await pi.focus(true);
+			expect(h.render()[0]).toContain("Compacting context...");
+
+			await emit(handlers, outcome, h.ctx);
+			pi.clear("compaction");
+			await Promise.resolve();
+			h.render();
+			expect(h.render()[0]).toContain("Stable");
+			expect(pi.row).toBeUndefined();
+			// The row goes back to Pi for the next dialog: nothing still counts as compacting.
+			await pi.focus(false);
+			expect(pi.row).toBe("Pi is working");
+			await pi.focus(true);
+			expect(h.render()[0]).toContain("Stable");
+			expect(pi.row).toBeUndefined();
+			await emit(handlers, "session_shutdown", h.ctx);
+			expect(vi.getTimerCount()).toBe(0);
+		},
+	);
+});
+
 describe("working-line owned editor border integration", () => {
 	beforeEach(() => {
 		runtime.editorEnabled = true;

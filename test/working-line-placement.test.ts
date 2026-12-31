@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultConfig } from "../extensions/zentui/config";
 import { WorkingLineController } from "../extensions/zentui/working-line";
 
-function harness(capability?: () => boolean) {
+function harness(capability?: () => boolean, activeNonWorkingStatus?: () => boolean) {
 	const config = structuredClone(defaultConfig);
 	Object.assign(config.components.workingLine, {
 		enabled: true,
@@ -34,6 +34,7 @@ function harness(capability?: () => boolean) {
 		undefined,
 		undefined,
 		capability,
+		activeNonWorkingStatus,
 	);
 	const requestRender = vi.fn();
 	controller.setRequestRender(requestRender);
@@ -80,6 +81,40 @@ describe("working-line border placement controller", () => {
 		h.controller.reconcile(h.ctx);
 		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false], [true], [false], [true], [false]]);
 		expect(h.ui.setWorkingIndicator).toHaveBeenCalledTimes(writes);
+	});
+
+	it("keeps visibility hidden while a non-working host status is active", () => {
+		let capable = true;
+		let active = true;
+		const h = harness(
+			() => capable,
+			() => active,
+		);
+		h.start();
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false]]);
+		capable = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false]]);
+		active = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false], [true]]);
+	});
+
+	it("defers restoration when disabled during a non-working host status", () => {
+		let capable = true;
+		let active = true;
+		const h = harness(
+			() => capable,
+			() => active,
+		);
+		h.start();
+		capable = false;
+		h.config.components.workingLine.enabled = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false]]);
+		active = false;
+		h.controller.reconcile(h.ctx);
+		expect(h.ui.setWorkingVisible.mock.calls).toEqual([[false], [true]]);
 	});
 
 	it.each(["default", "false", "throws"])("fails above with %s renderer capability", (kind) => {
