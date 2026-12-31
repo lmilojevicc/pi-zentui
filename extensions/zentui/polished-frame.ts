@@ -11,6 +11,7 @@ import {
 	renderEditorMetadataTokens,
 } from "./editor-metadata-format.ts";
 import { type EditorRowTokens, fitEditorRow } from "./editor-positions.ts";
+import { editorBorderPainter } from "./editor-thinking.ts";
 import {
 	editorTemplateVariables,
 	effectiveEditorPositions,
@@ -20,11 +21,7 @@ import {
 import type { ReadonlyFormatToken } from "./footer-format.ts";
 import type { HostTemplateValues } from "./host-template-values.ts";
 import { resolveEditorFrameRailGlyph } from "./rail-glyph.ts";
-import {
-	EDITOR_ACCENT_FALLBACK,
-	EDITOR_BORDER_FALLBACK,
-	renderStyleForSourceOrFallback,
-} from "./style.ts";
+import { EDITOR_ACCENT_FALLBACK, renderStyleForSourceOrFallback } from "./style.ts";
 import { truncateToWidth, visibleWidth } from "./text-width.ts";
 
 // Reserve at least four label cells beside Minimalist metadata.
@@ -102,6 +99,7 @@ export function editorRowFitter(options: {
 	modelMeta: EditorMeta;
 	thinkingLevel?: string;
 	shellMode: boolean;
+	renderThinking?: EditorMetadataValues["renderThinking"];
 	/** Draws a whole position its own way, such as in separate chips, with the given renderer. */
 	renderPosition?: (
 		tokens: readonly ReadonlyFormatToken[],
@@ -116,6 +114,7 @@ export function editorRowFitter(options: {
 		modelName: modelMeta.modelName ?? "",
 		provider: modelMeta.providerLabel,
 		thinking: thinkingLevel ?? "",
+		renderThinking: options.renderThinking,
 		sessionName: modelMeta.sessionName ?? "",
 	};
 	const customNames = new Set(Object.keys(editorTemplateVariables(config, style).variables));
@@ -130,32 +129,6 @@ export function editorRowFitter(options: {
 			render: renderPosition ? (tokens) => renderPosition(tokens, render) : render,
 			keepBlanks: renderPosition !== undefined,
 		});
-}
-
-/** The editor's border color, or Pi's own shell and thinking color when it should adapt. */
-export function editorBorderPainter(
-	config: ZentuiConfig,
-	uiTheme: Theme,
-	borderColor: ((text: string) => string) | undefined,
-): (text: string) => string {
-	const editor = config.components.editor;
-	const configured = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			editor.colorSource,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	if (editor.borderColorMode !== "adaptive" || typeof borderColor !== "function") return configured;
-	return (text) => {
-		try {
-			const rendered = borderColor(text);
-			return typeof rendered === "string" ? rendered : configured(text);
-		} catch {
-			return configured(text);
-		}
-	};
 }
 
 function lowRailPrompt(config: ZentuiConfig, uiTheme: Theme, reset: string): string {
@@ -390,7 +363,21 @@ export function renderPolishedEditorFrame({
 	const contentWidth = Math.max(0, width - gutter);
 	const style = positionedEditorStyle(config.components.editor.style) ?? "opencode";
 	const positions = effectiveEditorPositions(config, style);
-	const fit = editorRowFitter({ config, style, uiTheme, modelMeta, thinkingLevel, shellMode });
+	const renderBorder = editorBorderPainter(config, uiTheme, {
+		borderColor,
+		thinkingLevel,
+		shellMode,
+	});
+	const fit = editorRowFitter({
+		config,
+		style,
+		uiTheme,
+		modelMeta,
+		thinkingLevel,
+		shellMode,
+		renderThinking:
+			config.components.editor.borderColorMode === "adaptive" ? renderBorder : undefined,
+	});
 	const metadataWidth = Math.max(0, width - metadataX - metadataEnd);
 	const metadata = composeEditorMetadataLine(
 		fit(
@@ -405,7 +392,6 @@ export function renderPolishedEditorFrame({
 		metadataWidth,
 	);
 
-	const renderBorder = editorBorderPainter(config, uiTheme, borderColor);
 	const top = renderOutlineTop({
 		width,
 		count: config.components.editor.viewportIndicators ? viewport.above : undefined,

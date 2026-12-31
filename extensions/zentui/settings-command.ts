@@ -802,7 +802,8 @@ function buildEditorItems(config: PolishedTuiConfig): SettingItem[] {
 		{
 			id: "editorBorderColorMode",
 			label: "Editor border color",
-			description: "Keep configured color or follow Pi's shell/thinking color.",
+			description:
+				"Keep configured color, or adapt to thinking and shell state (theme callback or terminal palette).",
 			currentValue: editor.borderColorMode,
 			values: editorBorderColorModeValues,
 		},

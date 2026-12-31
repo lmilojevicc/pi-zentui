@@ -5,6 +5,7 @@ import { codexQuotaText, renderCodexQuota } from "./codex-quota-display.ts";
 import { type ComponentColorKey, componentColor, editorShellColor } from "./component-colors.ts";
 import type { EditorStyle, ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
+import { editorThinkingStyle } from "./editor-thinking.ts";
 import {
 	editorTemplateVariables,
 	panelEditorStyle,
@@ -63,6 +64,8 @@ export type EditorMetadataValues = {
 	cacheHitRate?: number;
 	customVariables?: ReadonlyMap<string, string>;
 	hostTemplateValues?: HostTemplateValues;
+	/** Draws the thinking level in the color of an adaptive border. */
+	renderThinking?: (text: string) => string;
 } & EditorDetailValues;
 
 type RenderedTokens = {
@@ -85,44 +88,6 @@ export const editorDetail = (uiTheme: Theme, text: string) =>
 /** OpenCode's own metadata row: gray provider, bold orange thinking level. */
 const PROVIDER_FALLBACK: SourceStyleFallback = { theme: "muted", terminal: "bright-black" };
 const THINKING_FALLBACK: SourceStyleFallback = { theme: "bold warning", terminal: "bold fg:215" };
-
-function editorThinkingStyle(config: ZentuiConfig, level: string): string | undefined {
-	switch (level.toLowerCase()) {
-		case "minimal":
-			return (
-				componentColor(config, "editor", "thinkingMinimal") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "low":
-			return (
-				componentColor(config, "editor", "thinkingLow") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "medium":
-			return (
-				componentColor(config, "editor", "thinkingMedium") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "high":
-			return (
-				componentColor(config, "editor", "thinkingHigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "xhigh":
-			return (
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "max":
-			return (
-				componentColor(config, "editor", "thinkingMax") ??
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		default:
-			return componentColor(config, "editor", "thinking");
-	}
-}
 
 function renderVariable(
 	name: string,
@@ -250,15 +215,18 @@ function renderVariable(
 		};
 	}
 	if (name === "thinking") {
+		const adaptive = values.renderThinking?.(plain);
 		return {
 			plain,
-			styled: renderStyleForSourceOrFallback(
-				uiTheme,
-				colorSource,
-				editorThinkingStyle(config, plain),
-				THINKING_FALLBACK,
-				plain,
-			),
+			styled:
+				adaptive ??
+				renderStyleForSourceOrFallback(
+					uiTheme,
+					colorSource,
+					editorThinkingStyle(config, plain),
+					THINKING_FALLBACK,
+					plain,
+				),
 		};
 	}
 	if (name === "context") return contextDetail(plain, values.contextPercent, uiTheme, config);

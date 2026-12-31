@@ -8,10 +8,10 @@ import type { EditorStyle, ZentuiConfig } from "./config.ts";
 import { editorDetail } from "./editor-metadata-format.ts";
 import { chipTokens, trimBlanks } from "./editor-positions.ts";
 import { effectiveEditorPositions, panelEditorStyle } from "./editor-templates.ts";
+import { hostBorderPainter } from "./editor-thinking.ts";
 import {
 	clampRenderedLines,
 	composeEditorMetadataLine,
-	editorBorderPainter,
 	editorRowFitter,
 	fillLine,
 	type PolishedEditorFrameOptions,
@@ -189,10 +189,10 @@ export function panelEditorBody(options: PanelBodyOptions): string[] {
 
 /** The outer edge of a panel without a rail; a theme without surfaces gets a line there instead. */
 function panelEdge(options: PanelEditorOptions, surface: Surface, glyph: "▀" | "▄"): string {
-	const { width, uiTheme, config, borderColor } = options;
+	const { width, uiTheme, config } = options;
 	return hasSurface(uiTheme, surface)
 		? surfaceEdge(uiTheme, surface, glyph, width)
-		: editorBorderPainter(config, uiTheme, borderColor)("─".repeat(Math.max(0, width)));
+		: hostBorderPainter(config, uiTheme, options.borderColor)("─".repeat(Math.max(0, width)));
 }
 
 function renderPanelSections(options: PanelEditorOptions): PanelEditorSections {
@@ -269,7 +269,6 @@ function renderOpencodePanel(options: PanelEditorOptions): PanelEditorSections {
 		rightStatus,
 		shellMode = false,
 		paddingX = 0,
-		borderColor,
 	} = options;
 	const editor = config.components.editor;
 	const style = "opencode-filled";
@@ -324,7 +323,7 @@ function renderOpencodePanel(options: PanelEditorOptions): PanelEditorSections {
 	const content = (line: string) =>
 		`${indent}${truncateToWidth(line, contentWidth, "")}${" ".repeat(contentEnd)}`;
 
-	const border = editorBorderPainter(config, uiTheme, borderColor);
+	const border = hostBorderPainter(config, uiTheme, options.borderColor);
 	const edge = `${copyFriendly ? "" : accent(glyphs.foot)}${surfaceEdge(uiTheme, fill, "▀", width - railWidth)}`;
 	return {
 		menu: panelMenu(options, copyFriendly ? "" : border(glyphs.rail), "message"),

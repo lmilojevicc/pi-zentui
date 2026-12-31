@@ -314,6 +314,34 @@ describe("filled OpenCode editor", () => {
 	});
 });
 
+describe("adaptive border color of filled editors", () => {
+	it.each(["terminal", "theme"])(
+		"follows Pi's border color with the %s color source, whatever the thinking label does",
+		(colorSource) => {
+			const editor = { borderColorMode: "adaptive", colorSource };
+			const PI = "\x1b[35m";
+			const borderColor = (text: string) => `${PI}${text}\x1b[39m`;
+			for (const state of [{}, { thinkingLevel: "" }, { shellMode: true }]) {
+				const { menu } = sections(
+					{},
+					{ config: config({}, editor), autocompleteLines: ["→ /model"], borderColor, ...state },
+				);
+				expect(menu.length).toBeGreaterThan(0);
+				for (const row of menu) expect(row.startsWith(`${PI}┃`)).toBe(true);
+			}
+
+			const bare = { ...theme, getBgAnsi: () => "\x1b[49m" } as unknown as Theme;
+			for (const style of ["slab", "flex", "chips"]) {
+				const value = mergeConfig({ components: { editor: { ...editor, style } } });
+				const { lines } = panelEditorRows(
+					sections({}, { config: value, uiTheme: bare, borderColor }),
+				);
+				expect(lines[0]).toBe(borderColor("─".repeat(44)));
+			}
+		},
+	);
+});
+
 describe("Slab, Flex and Chips", () => {
 	type Style = "slab" | "flex" | "chips";
 

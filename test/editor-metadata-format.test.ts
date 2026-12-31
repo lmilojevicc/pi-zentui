@@ -2,7 +2,10 @@ import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { defaultConfig as runtimeDefaults } from "../extensions/zentui/config";
+import {
+	defaultConfig as runtimeDefaults,
+	type PolishedTuiConfig,
+} from "../extensions/zentui/config";
 import {
 	type EditorMetadataValues,
 	renderEditorMetadataTokens,
@@ -540,4 +543,138 @@ describe("Opencode conditional join separator", () => {
 			),
 		).toEqual({ left: "Session", middle: "界", right: "" });
 	});
+});
+
+describe("adaptive editor thinking colors", () => {
+	function adaptiveConfig(style: "opencode" | "opencode-copy-friendly" = "opencode") {
+		const config = structuredClone(defaultConfig);
+		config.components.editor.style = style;
+		config.components.editor.borderColorMode = "adaptive";
+		return config;
+	}
+
+	function renderFrame(
+		config: PolishedTuiConfig,
+		thinkingLevel: string,
+		borderColor?: (text: string) => string,
+		shellMode = false,
+	): string {
+		return renderPolishedEditorFrame({
+			width: 80,
+			editorLines: ["draft"],
+			uiTheme: makeTheme(),
+			config,
+			modelMeta: { modelLabel: "Model Label", providerLabel: "Provider" },
+			thinkingLevel,
+			borderColor,
+			shellMode,
+		}).join("\n");
+	}
+
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"keeps adaptive %s borders and thinking labels on the same theme callback",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.colors = {
+				...config.colors,
+				editorBorder: "error",
+				editorThinkingHigh: "success",
+			};
+			const adaptive = renderFrame(config, "high", (text) => `\x1b[36m${text}\x1b[0m`);
+			expect(adaptive).toContain("\x1b[36m─");
+			expect(adaptive).toContain("\x1b[36mhigh\x1b[0m");
+			expect(adaptive).not.toContain("[success]high");
+
+			const staticConfig = structuredClone(config);
+			staticConfig.components.editor.borderColorMode = "static";
+			const staticFrame = renderFrame(staticConfig, "high", (text) => `\x1b[36m${text}\x1b[0m`);
+			expect(staticFrame).toContain("[success]high");
+			expect(staticFrame).not.toContain("\x1b[36mhigh");
+		},
+	);
+
+	it("falls back to the static border color when the adaptive callback fails", () => {
+		const config = adaptiveConfig();
+		config.colors = {
+			...config.colors,
+			editorBorder: "error",
+			editorThinkingHigh: "success",
+		};
+		for (const failedBorderColor of [
+			undefined,
+			() => {
+				throw new Error("adaptive color failed");
+			},
+			(() => 42) as unknown as (text: string) => string,
+		]) {
+			const fallback = renderFrame(config, "high", failedBorderColor);
+			expect(fallback).toContain("[error]high");
+			expect(fallback).not.toContain("[success]high");
+		}
+	});
+
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"uses terminal adaptive colors for %s borders and thinking labels",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			for (const [level, ansi] of [
+				["high", "\x1b[33m"],
+				["max", "\x1b[91m"],
+				["persistent", "\x1b[1;33m"],
+			] as const) {
+				const output = renderFrame(config, level, (text) => `[theme]${text}`);
+				expect(output).toContain(`${ansi}─`);
+				expect(output).toContain(`${ansi}${level}\x1b[0m`);
+				expect(output).not.toContain("[theme]");
+			}
+		},
+	);
+
+	it("uses configured terminal adaptive thinking colors for borders and labels", () => {
+		const config = adaptiveConfig();
+		config.components.editor.colorSource = "terminal";
+		config.colors = { ...config.colors, editorThinkingMax: "bright-purple" };
+		const output = renderFrame(config, "max");
+		expect(output).toContain("\x1b[95m─");
+		expect(output).toContain("\x1b[95mmax\x1b[0m");
+	});
+
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"keeps an explicit empty terminal adaptive thinking style unstyled in %s",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			config.colors = { ...config.colors, editorThinkingMax: "" };
+			const output = renderFrame(config, "max");
+			expect(output).toContain("max");
+			expect(output).not.toMatch(/\x1b\[[0-9;]*mmax/);
+			expect(output.split("\n")[0]).toBe("─".repeat(80));
+		},
+	);
+
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"uses the shell color in shell mode for terminal adaptive %s borders and labels",
+		(style) => {
+			const config = adaptiveConfig(style);
+			config.components.editor.colorSource = "terminal";
+			config.components.editor.colors = { shellRail: "bright-green" };
+			const output = renderFrame(config, "high", undefined, true);
+			expect(output).toContain("\x1b[92m─");
+			expect(output).toContain("\x1b[92mhigh\x1b[0m");
+			expect(output).not.toContain("\x1b[33mhigh");
+		},
+	);
+
+	it.each(["", "off"])(
+		"keeps terminal adaptive borders static and omits inactive thinking level %s",
+		(thinkingLevel) => {
+			const config = adaptiveConfig();
+			config.components.editor.colorSource = "terminal";
+			const output = renderFrame(config, thinkingLevel, (text) => `[theme]${text}`);
+			expect(output).toContain("\x1b[90m─");
+			expect(output).not.toContain("[theme]");
+			expect(output).not.toContain("off");
+		},
+	);
 });
