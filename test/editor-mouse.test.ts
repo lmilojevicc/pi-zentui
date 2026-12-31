@@ -401,6 +401,40 @@ describe.skipIf(!nativeMouse)("actual native mouse-capable editor", () => {
 			},
 		);
 		it.each(styles)(
+			`draws Pi's status once above the %s text and keeps clicks on their row on ${wrapped ? "wrapped" : "standalone"}`,
+			(style) => {
+				const { editor } = editors(style, wrapped);
+				editor.setText("abcdef\nghijkl");
+				const without = editor.render(60);
+				editor.setWorkingStatusIndicator({
+					kind: "compaction",
+					render: () => ["", " Compacting..."],
+					renderInBorder: () => "Compacting...",
+					renderSpinnerInBorder: () => "*",
+				} as unknown as Parameters<typeof editor.setWorkingStatusIndicator>[0]);
+				const rows = editor.render(60);
+				const plain = rows.map(stripVTControlCharacters);
+				expect(plain.filter((row) => row.includes("Compacting..."))).toHaveLength(1);
+				expect(rows.every((row) => visibleWidth(row) <= 60)).toBe(true);
+				// Bordered editors hold the status in their border; the others get it on rows of its own.
+				const inBorder = ["opencode", "opencode-copy-friendly", "minimalist"].includes(style);
+				if (!inBorder) {
+					expect(plain[1]).toContain("Compacting...");
+					expect(rows.slice(2)).toEqual(without);
+				}
+				const first = cell(rows, "abcdef");
+				const second = cell(rows, "ghijkl");
+				mouse(editor, event(second.x + 2, second.y, 60, rows.length));
+				expect(editor.getCursor()).toEqual({ line: 1, col: 2 });
+				mouse(editor, event(first.x + 1, first.y, 60, rows.length));
+				expect(editor.getCursor()).toEqual({ line: 0, col: 1 });
+				expect(mouse(editor, event(first.x, 0, 60, rows.length))).toBeUndefined();
+				editor.setWorkingStatusIndicator(undefined);
+				editor.setText("abcdef\nghijkl");
+				expect(editor.render(60)).toEqual(without);
+			},
+		);
+		it.each(styles)(
 			`maps scrolled %s text (including fail-open native borders) on ${wrapped ? "wrapped" : "standalone"}`,
 			(style) => {
 				const { editor } = editors(style, wrapped);
