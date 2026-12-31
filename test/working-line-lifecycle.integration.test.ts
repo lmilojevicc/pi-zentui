@@ -1232,8 +1232,11 @@ describe.each([false, true])("Pi's own status messages (wrapped editor: %s)", (w
 		pi.show("working");
 		await emit(handlers, "agent_start", h.ctx);
 		await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
+		await reply(handlers, h);
 		return { handlers, h, pi };
 	}
+	const reply = (handlers: LoadedHandlers, h: ReturnType<typeof editorHarness>) =>
+		emit(handlers, "message_start", h.ctx, { message: { role: "assistant", content: [] } });
 
 	it.each(["opencode", "minimalist"] as const)(
 		"moves Pi's working message out of the %s border for a dialog and back after it",
@@ -1280,26 +1283,63 @@ describe.each([false, true])("Pi's own status messages (wrapped editor: %s)", (w
 			expect(h.render().join("\n")).not.toContain("Pi is working");
 			if (kind === "retry") await emit(handlers, "agent_start", h.ctx);
 			await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
-			if (kind === "retry") pi.show("working");
+			pi.show("working");
+			await reply(handlers, h);
 			expect(h.render()[0]).toContain("Pi is working");
 			expect(pi.row).toBeUndefined();
 			await emit(handlers, "session_shutdown", h.ctx);
 		},
 	);
 
-	it("moves the working message of a run that started behind a dialog into the border", async () => {
+	it.each(["working", "retry"] as const)(
+		"moves the working message of a run that started behind a dialog into the border, opened during %s",
+		async (kind) => {
+			runtime.enabled = false;
+			const { handlers, h, pi } = await run("opencode");
+			if (kind === "working") await pi.focus(false);
+			await emit(handlers, "turn_end", h.ctx);
+			await emit(handlers, "agent_end", h.ctx, { messages: [] });
+			pi.show("retry");
+			await pi.focus(false);
+			await emit(handlers, "agent_start", h.ctx);
+			await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
+			pi.show("working");
+			await reply(handlers, h);
+			expect(pi.row).toBe("Pi is working");
+			await pi.focus(true);
+			expect(pi.row).toBeUndefined();
+			expect(h.render()[0]).toContain("Pi is working");
+			await emit(handlers, "session_shutdown", h.ctx);
+		},
+	);
+
+	it("moves the working message back with the next reply when the dialog closed between turns", async () => {
 		runtime.enabled = false;
 		const { handlers, h, pi } = await run("opencode");
 		await pi.focus(false);
 		await emit(handlers, "turn_end", h.ctx);
-		await emit(handlers, "agent_end", h.ctx, { messages: [] });
-		pi.show("retry");
-		await emit(handlers, "agent_start", h.ctx);
-		await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
-		pi.show("working");
-		expect(pi.row).toBe("Pi is working");
 		await pi.focus(true);
+		expect(pi.row).toBe("Pi is working");
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+		await reply(handlers, h);
 		expect(pi.row).toBeUndefined();
+		expect(h.render()[0]).toContain("Pi is working");
+		await emit(handlers, "session_shutdown", h.ctx);
+	});
+
+	it("keeps a compaction that Pi starts within a turn, before its request", async () => {
+		runtime.enabled = false;
+		const { handlers, h, pi } = await run("opencode");
+		await emit(handlers, "turn_end", h.ctx);
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+		await pi.focus(false);
+		// Another extension's handler can keep Zentui from hearing about it for a while.
+		pi.show("compaction");
+		await pi.focus(true);
+		expect(pi.row).toBe("Compacting context...");
+		pi.clear("compaction");
+		pi.show("working");
+		await reply(handlers, h);
 		expect(h.render()[0]).toContain("Pi is working");
 		await emit(handlers, "session_shutdown", h.ctx);
 	});
