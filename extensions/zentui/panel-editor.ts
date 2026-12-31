@@ -8,7 +8,7 @@ import type { EditorStyle, ZentuiConfig } from "./config.ts";
 import { editorDetail } from "./editor-metadata-format.ts";
 import { chipTokens, trimBlanks } from "./editor-positions.ts";
 import { effectiveEditorPositions, panelEditorStyle } from "./editor-templates.ts";
-import { editorBorderPainter } from "./editor-thinking.ts";
+import { hostBorderPainter } from "./editor-thinking.ts";
 import {
 	clampRenderedLines,
 	composeEditorMetadataLine,
@@ -192,7 +192,7 @@ function panelEdge(options: PanelEditorOptions, surface: Surface, glyph: "▀" |
 	const { width, uiTheme, config } = options;
 	return hasSurface(uiTheme, surface)
 		? surfaceEdge(uiTheme, surface, glyph, width)
-		: editorBorderPainter(config, uiTheme, options)("─".repeat(Math.max(0, width)));
+		: hostBorderPainter(config, uiTheme, options.borderColor)("─".repeat(Math.max(0, width)));
 }
 
 function renderPanelSections(options: PanelEditorOptions): PanelEditorSections {
@@ -323,7 +323,7 @@ function renderOpencodePanel(options: PanelEditorOptions): PanelEditorSections {
 	const content = (line: string) =>
 		`${indent}${truncateToWidth(line, contentWidth, "")}${" ".repeat(contentEnd)}`;
 
-	const border = editorBorderPainter(config, uiTheme, options);
+	const border = hostBorderPainter(config, uiTheme, options.borderColor);
 	const edge = `${copyFriendly ? "" : accent(glyphs.foot)}${surfaceEdge(uiTheme, fill, "▀", width - railWidth)}`;
 	return {
 		menu: panelMenu(options, copyFriendly ? "" : border(glyphs.rail), "message"),

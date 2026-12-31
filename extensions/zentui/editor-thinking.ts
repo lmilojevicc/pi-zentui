@@ -67,39 +67,25 @@ export type EditorBorderState = {
 	shellMode?: boolean;
 };
 
+function configuredBorder(config: ZentuiConfig, uiTheme: Theme): (text: string) => string {
+	const color = componentColor(config, "editor", "border");
+	const { colorSource } = config.components.editor;
+	return (text) =>
+		renderStyleForSourceOrFallback(uiTheme, colorSource, color, EDITOR_BORDER_FALLBACK, text);
+}
+
 /**
- * The editor's border color, or the one of the thinking level or shell mode when it should adapt:
- * from Pi with the theme source, from the level palette with the terminal source.
+ * The editor's border color, or Pi's own when it should adapt, for both color sources. The filled
+ * editors use it for their few lines, since their thinking label keeps a color of its own.
  */
-export function editorBorderPainter(
+export function hostBorderPainter(
 	config: ZentuiConfig,
 	uiTheme: Theme,
-	{ borderColor, thinkingLevel, shellMode = false }: EditorBorderState,
+	borderColor: EditorBorderState["borderColor"],
 ): (text: string) => string {
-	const { borderColorMode, colorSource } = config.components.editor;
-	const configured = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			colorSource,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	if (borderColorMode !== "adaptive") return configured;
-	if (colorSource === "terminal") {
-		if (shellMode) {
-			const { color, fallback } = editorShellColor(config);
-			return (text) => renderStyleForSourceOrFallback(uiTheme, colorSource, color, fallback, text);
-		}
-		const level = sanitizeEditorMetadataText(thinkingLevel ?? "").toLowerCase();
-		if (!level || level === "off") return configured;
-		const style =
-			editorThinkingStyle(config, level) ??
-			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[level] ??
-			ADAPTIVE_TERMINAL_THINKING_FALLBACK;
-		return (text) => renderStyleForSource(uiTheme, colorSource, style, text);
-	}
-	if (typeof borderColor !== "function") return configured;
+	const configured = configuredBorder(config, uiTheme);
+	if (config.components.editor.borderColorMode !== "adaptive" || typeof borderColor !== "function")
+		return configured;
 	return (text) => {
 		try {
 			const rendered = borderColor(text);
@@ -108,4 +94,29 @@ export function editorBorderPainter(
 			return configured(text);
 		}
 	};
+}
+
+/**
+ * The border color of the editors with a visible frame, which their thinking label shares when it
+ * adapts: from Pi with the theme source, from the level palette with the terminal source.
+ */
+export function editorBorderPainter(
+	config: ZentuiConfig,
+	uiTheme: Theme,
+	{ borderColor, thinkingLevel, shellMode = false }: EditorBorderState,
+): (text: string) => string {
+	const { borderColorMode, colorSource } = config.components.editor;
+	if (borderColorMode !== "adaptive" || colorSource !== "terminal")
+		return hostBorderPainter(config, uiTheme, borderColor);
+	if (shellMode) {
+		const { color, fallback } = editorShellColor(config);
+		return (text) => renderStyleForSourceOrFallback(uiTheme, colorSource, color, fallback, text);
+	}
+	const level = sanitizeEditorMetadataText(thinkingLevel ?? "").toLowerCase();
+	if (!level || level === "off") return configuredBorder(config, uiTheme);
+	const style =
+		editorThinkingStyle(config, level) ??
+		ADAPTIVE_TERMINAL_THINKING_FALLBACKS[level] ??
+		ADAPTIVE_TERMINAL_THINKING_FALLBACK;
+	return (text) => renderStyleForSource(uiTheme, colorSource, style, text);
 }
