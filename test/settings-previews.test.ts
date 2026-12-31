@@ -6,6 +6,7 @@ import {
 	type EditorStyle,
 	mergeConfig,
 	type PolishedTuiConfig,
+	USER_MESSAGE_STYLES,
 	type UserMessageStyle,
 } from "../extensions/zentui/config";
 import {
@@ -108,12 +109,12 @@ describe("settings previews", () => {
 		expect(outputs.opencode).toContain("─── ↑ 2 more");
 		expect(outputs.opencode).toContain("↑↓ Navigate");
 		expect(outputs.opencode).not.toContain("→ settings");
-		expect(outputs["opencode-copy-friendly"]).toContain("\nExplain this change safely.");
+		expect(outputs["opencode-copy-friendly"]).toContain("\n Explain this change safely.");
 		expect(outputs["opencode-copy-friendly"]).toContain("↑↓ Navigate");
 		expect(outputs["opencode-copy-friendly"]).toContain("\n sonnet-4");
 		expect(outputs["opencode-copy-friendly"]).not.toContain("│ Explain this change safely.");
-		expect(outputs["accent-rail"]).toContain("▎ Explain this change safely.");
-		expect(outputs["accent-rail"]).toContain("▎ settings     Open settings");
+		expect(outputs["accent-rail"]).toContain("▍ Explain this change safely.");
+		expect(outputs["accent-rail"]).toContain("▍ settings     Open settings");
 		expect(outputs["accent-rail"]).toContain("  files        Search files");
 		expect(outputs["accent-rail"]).not.toContain("sonnet-4");
 		expect(outputs.minimalist).toContain("╭─ ↑ 2 more");
@@ -124,6 +125,19 @@ describe("settings previews", () => {
 		const disabledOutput = plain(renderEditorSettingsPreview(disabled, theme(), 72));
 		expect(disabledOutput).toContain("Explain this change safely.");
 		expect(disabledOutput).not.toContain("preview");
+	});
+
+	it("previews what sets Slab, Flex and Chips apart", () => {
+		const rows = (style: EditorStyle) => {
+			const current = config();
+			current.components.editor.style = style;
+			return plain(renderEditorSettingsPreview(current, theme(), 72)).split("\n");
+		};
+		// Hidden rows would open Flex's strip, so its preview has none.
+		expect(rows("flex")).toHaveLength(3);
+		expect(rows("flex")[1]).toMatch(/^ {2}Explain this change safely\. +sonnet-4 {2}high {2}75%/);
+		expect(rows("slab").at(-2)).toMatch(/sonnet-4 .*↑ 2 ↓ 3 more/);
+		expect(rows("chips").at(-2)).toMatch(/^ {3}sonnet-4 {3}high/);
 	});
 
 	it("previews transparent palette and native completion menus independently for both Opencode styles", () => {
@@ -158,13 +172,13 @@ describe("settings previews", () => {
 		const render = () => plain(renderEditorSettingsPreview(current, theme(), 72));
 
 		current.components.editor.viewportIndicators = true;
-		expect(render()).toContain("▎ ↑ 2 more");
-		expect(render()).toContain("▎ ↓ 3 more");
+		expect(render()).toContain("▍ ↑ 2 more");
+		expect(render()).toContain("▍ ↓ 3 more");
 
 		current.components.editor.viewportIndicators = false;
 		expect(render()).not.toContain("↑ 2 more");
 		expect(render()).not.toContain("↓ 3 more");
-		expect(render()).toContain("▎ Explain this change safely.");
+		expect(render()).toContain("▍ Explain this change safely.");
 	});
 
 	it("previews filled and transparent Accent Rail surfaces", () => {
@@ -173,12 +187,12 @@ describe("settings previews", () => {
 		const render = () => renderEditorSettingsPreview(current, theme(), 72).join("\n");
 		const filled = render();
 		expect(filled).toContain("\x1b[48;5;234m");
-		expect(plain(filled.split("\n"))).toContain("▎ settings     Open settings");
+		expect(plain(filled.split("\n"))).toContain("▍ settings     Open settings");
 
 		current.components.editor.styles["accent-rail"].transparent = true;
 		const transparent = render();
 		expect(transparent).not.toContain("\x1b[48;5;234m");
-		expect(plain(transparent.split("\n"))).toContain("▎ settings     Open settings");
+		expect(plain(transparent.split("\n"))).toContain("▍ settings     Open settings");
 	});
 
 	it("responds to Editor visible settings and selected metadata format", () => {
@@ -227,17 +241,15 @@ describe("settings previews", () => {
 		}
 	});
 
-	it("renders the defining structure of all four User-message styles without status cues", () => {
+	it("renders the defining structure of all User-message styles without status cues", () => {
 		const outputs = Object.fromEntries(
-			(["framed", "framed-copy-friendly", "compact", "labeled"] as UserMessageStyle[]).map(
-				(style) => {
-					const current = config();
-					current.components.userMessages.style = style;
-					return [style, plain(renderUserMessageSettingsPreview(current, theme(), 72))];
-				},
-			),
+			USER_MESSAGE_STYLES.map((style) => {
+				const current = config();
+				current.components.userMessages.style = style;
+				return [style, plain(renderUserMessageSettingsPreview(current, theme(), 72))];
+			}),
 		) as Record<UserMessageStyle, string>;
-		expect(new Set(Object.values(outputs)).size).toBe(4);
+		expect(new Set(Object.values(outputs)).size).toBe(USER_MESSAGE_STYLES.length);
 		for (const output of Object.values(outputs)) {
 			expect(output).not.toContain("User message preview");
 			expect(output).not.toContain("preview enabled");
@@ -259,7 +271,7 @@ describe("settings previews", () => {
 		).split("\n");
 		expect(copyFriendlyRows.at(-1)).toMatch(/^─+$/);
 		expect(copyFriendlyRows.at(-2)).toBe("");
-		expect(outputs.compact).toContain("│ Please review this change safely.");
+		expect(outputs.compact).toContain("▍ Please review this change safely.");
 		expect(outputs.compact).not.toContain("────────────────");
 		expect(outputs.labeled).toContain("╭─ User ─");
 		expect(outputs.labeled).toContain("╰────");
@@ -365,7 +377,7 @@ describe("settings previews", () => {
 		current.icons.behind = "↓\u009dARROW-C1\u009c";
 
 		current.components.editor.styles["accent-rail"].rail =
-			"▎\x1b]2;ACCENT-RAIL-OSC\x07\u009b31m\u009dACCENT-RAIL-C1\u009c\u009b0m";
+			"▍\x1b]2;ACCENT-RAIL-OSC\x07\u009b31m\u009dACCENT-RAIL-C1\u009c\u009b0m";
 
 		for (const style of [
 			"opencode",
@@ -393,12 +405,7 @@ describe("settings previews", () => {
 		expect(current.icons.rail).toContain("RAIL-OSC");
 		expect(current.icons.editorPrompt).toContain("TRUNCATED-OSC");
 
-		for (const style of [
-			"framed",
-			"framed-copy-friendly",
-			"compact",
-			"labeled",
-		] as UserMessageStyle[]) {
+		for (const style of USER_MESSAGE_STYLES) {
 			current.components.userMessages.style = style;
 			const rows = renderUserMessageSettingsPreview(
 				current,

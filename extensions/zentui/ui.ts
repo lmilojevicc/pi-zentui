@@ -13,7 +13,7 @@ import { ACCENT_RAIL_CHROME_WIDTH, renderAccentRailEditorFrame } from "./accent-
 import type { CodexQuota } from "./codex-quota.ts";
 import { renderCodexQuota } from "./codex-quota-display.ts";
 import { omitTrailingNativeCompletionCountRow } from "./completion-menu.ts";
-import type { EditorStyle, ZentuiConfig } from "./config.ts";
+import { type EditorStyle, isRailEditorStyle, type ZentuiConfig } from "./config.ts";
 import {
 	EditorMouseForwarder,
 	type EditorMouseHandler,
@@ -29,13 +29,22 @@ import {
 	renderHostStatusRows,
 	resolveHostStatusPlacement,
 } from "./host-status.ts";
+import { type DraftSource, paintDraft } from "./live-markdown.ts";
 import { type MinimalistEditorMetadata, renderMinimalistFrame } from "./minimalist-editor.ts";
+import {
+	isPanelStyle,
+	PANEL_MIN_WIDTH,
+	panelEditorRows,
+	panelGeometry,
+	renderPanelEditor,
+} from "./panel-editor.ts";
 import {
 	clampRenderedLines,
 	type EditorMeta,
 	getEditorChromeWidths,
 	isLowRailPolishedStyle,
 	MIN_WORKING_LINE_BORDER_WIDTH,
+	polishedGeometry,
 	renderPolishedEditorFrame,
 	selectedPolishedConfig,
 	type ViewportCounts,
@@ -74,7 +83,7 @@ type AutocompleteEditorInternals = {
 	isShowingAutocomplete?: () => boolean;
 	getPaddingX?: () => number;
 	getBorderStyle?: () => unknown;
-};
+} & DraftSource;
 
 type AutocompleteCapture = {
 	compatible: boolean;
@@ -166,6 +175,21 @@ type MinimalistFrameAdapterOptions = {
 	borderColor?: (text: string) => string;
 };
 
+type PanelFrameAdapterOptions = {
+	width: number;
+	source: AutocompleteEditorInternals & Pick<EditorComponent, "getText">;
+	renderBase: (width: number) => readonly string[];
+	/** Checks a wrapped editor's rows; Zentui's own editor needs no check. */
+	inspect?: (rendered: readonly string[]) => { safe: boolean; ownedFrame?: PolishedFrameSplit };
+	getRightStatus?: (rendered: readonly string[]) => string | undefined;
+	uiTheme: Theme;
+	config: ZentuiConfig;
+	getModelMeta: () => EditorMeta;
+	getThinkingLevel: () => string | undefined;
+	getHostStatusIndicator: () => HostStatusIndicator | undefined;
+	borderColor?: (text: string) => string;
+};
+
 type AutocompleteCount = { known: true; count: number } | { known: false };
 
 function isStringArray(value: unknown): value is string[] {
@@ -193,6 +217,16 @@ function isPolishedFrameSplit(value: unknown, baseLineCount: number): value is P
 
 function stripNativeRightPadding(value: string): string {
 	return value.replace(/ +$/, "");
+}
+
+/** The `editorPaddingX` the native editor was given, before it clamps it to the width. */
+function requestedPadding(source: { getPaddingX?: () => number }): number {
+	try {
+		const padding = source.getPaddingX?.();
+		return Number.isFinite(padding) ? Math.max(0, Math.floor(padding as number)) : 0;
+	} catch {
+		return 0;
+	}
 }
 
 // Mirrors the native editor's per-render padding clamp: effective horizontal
@@ -555,6 +589,21 @@ function normalizeBaseFrame(
 	};
 }
 
+/** The base frame, with the draft's Markdown colored when the user wants that. */
+function readBaseFrame(
+	config: ZentuiConfig,
+	uiTheme: Theme,
+	...input: Parameters<typeof normalizeBaseFrame>
+): NormalizedBaseFrame | undefined {
+	const frame = normalizeBaseFrame(...input);
+	if (!frame || !config.components.editor.liveMarkdown) return frame;
+	try {
+		return { ...frame, editorLines: [...paintDraft(frame.editorLines, input[2], uiTheme)] };
+	} catch {
+		return frame;
+	}
+}
+
 function rememberNormalizedMouseLayout(
 	lines: string[],
 	baseRendered: readonly string[],
@@ -748,7 +797,9 @@ function renderAccentRailFrameFromBase({
 	if (ownedFrame && !isPolishedFrameSplit(ownedFrame, baseRendered.length)) {
 		return { lines: clampRenderedLines(baseRendered, width), decorated: false };
 	}
-	const frame = normalizeBaseFrame(
+	const frame = readBaseFrame(
+		config,
+		uiTheme,
 		baseRendered,
 		baseWidth,
 		autocompleteSource,
@@ -758,13 +809,15 @@ function renderAccentRailFrameFromBase({
 	);
 	if (!frame) return { lines: clampRenderedLines(baseRendered, width), decorated: false };
 	const { editorLines, trailingLines: autocompleteLines, viewport } = frame;
+	const paddingX = frame.nativeFrame ? 0 : nativeHorizontalPadding(autocompleteSource, baseWidth);
 	const quotaRow = renderCodexQuota(codexQuota, uiTheme, config, "editor");
-	const quotaVisible = quotaRow && visibleWidth(quotaRow) <= width - ACCENT_RAIL_CHROME_WIDTH;
+	const quotaVisible = quotaRow && visibleWidth(quotaRow) <= baseWidth - 2 * paddingX;
 	const renderedLines = renderAccentRailEditorFrame({
 		codexQuota,
 		width,
 		editorLines,
 		autocompleteLines,
+		paddingX,
 		viewport,
 		rightStatus,
 		uiTheme,
@@ -786,7 +839,7 @@ function renderAccentRailFrameFromBase({
 		body: editorMouseCells(editorLines.length, ACCENT_RAIL_CHROME_WIDTH, bodyStart),
 		completion: editorMouseCells(
 			autocompleteLines.length,
-			0,
+			paddingX,
 			bodyStart +
 				editorLines.length +
 				(quotaVisible ? 1 : 0) +
@@ -828,7 +881,9 @@ function renderMinimalistFrameFromBase({
 	if (ownedFrame && !isPolishedFrameSplit(ownedFrame, baseRendered.length)) {
 		return { lines: clampRenderedLines(baseRendered, width), decorated: false };
 	}
-	const frame = normalizeBaseFrame(
+	const frame = readBaseFrame(
+		config,
+		uiTheme,
 		baseRendered,
 		baseWidth,
 		autocompleteSource,
@@ -860,10 +915,12 @@ function renderMinimalistFrameFromBase({
 	const frameMetadata = host.borderFrame
 		? { ...metadata, workingLineFrame: host.borderFrame }
 		: metadata;
+	const paddingX = frame.nativeFrame ? 0 : nativeHorizontalPadding(autocompleteSource, baseWidth);
 	const lines = renderMinimalistFrame({
 		width,
 		editorLines,
 		autocompleteLines,
+		paddingX,
 		viewport: config.components.editor.viewportIndicators ? viewport : undefined,
 		inputText,
 		metadata: frameMetadata,
@@ -877,7 +934,11 @@ function renderMinimalistFrameFromBase({
 	const leadingRows = statusRows.length;
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
 		body: editorMouseCells(editorLines.length, 2, 1 + leadingRows),
-		completion: editorMouseCells(autocompleteLines.length, 2, editorLines.length + 2 + leadingRows),
+		completion: editorMouseCells(
+			autocompleteLines.length,
+			2 + paddingX,
+			editorLines.length + 2 + leadingRows,
+		),
 	});
 	return { lines, decorated: true };
 }
@@ -907,7 +968,9 @@ function renderPolishedFrame({
 		return { lines: clampRenderedLines(baseRendered, width), decorated: false };
 	}
 
-	const frame = normalizeBaseFrame(
+	const frame = readBaseFrame(
+		config,
+		uiTheme,
 		baseRendered,
 		baseWidth,
 		autocompleteSource,
@@ -937,6 +1000,8 @@ function renderPolishedFrame({
 		Math.max(1, width - 6),
 	);
 	const borderFrame = host.borderFrame ?? workingLineFrame;
+	const paddingX = frame.nativeFrame ? 0 : nativeHorizontalPadding(autocompleteSource, baseWidth);
+	const { gutter, contentX } = polishedGeometry(config, paddingX);
 	const lines = renderPolishedEditorFrame({
 		width,
 		editorLines,
@@ -949,20 +1014,25 @@ function renderPolishedFrame({
 		rightStatus,
 		workingLineFrame: borderFrame,
 		shellMode,
+		paddingX,
 		borderColor,
 	});
 	if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
 	const statusRows = host.rows ?? [];
 	if (statusRows.length > 0) lines.unshift(...statusRows);
 	const leadingRows = statusRows.length;
-	const { railWidth } = getEditorChromeWidths(config, uiTheme, "\x1b[0m", shellMode);
-	const completionCount =
-		selectedPolishedConfig(config)?.completionMenu === "palette"
-			? omitTrailingNativeCompletionCountRow(autocompleteLines).length
-			: autocompleteLines.length;
+	const palette = selectedPolishedConfig(config)?.completionMenu === "palette";
+	const completionCount = palette
+		? omitTrailingNativeCompletionCountRow(autocompleteLines).length
+		: autocompleteLines.length;
+	const menuX = contentX - 2;
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
-		body: editorMouseCells(editorLines.length, railWidth, 2 + leadingRows),
-		completion: editorMouseCells(completionCount, 0, editorLines.length + 5 + leadingRows),
+		body: editorMouseCells(editorLines.length, gutter, 2 + leadingRows),
+		completion: editorMouseCells(
+			completionCount,
+			palette ? menuX : Math.max(0, menuX),
+			editorLines.length + 5 + leadingRows,
+		),
 	});
 	POLISHED_FRAME_SPLITS.set(lines, {
 		rows: Object.freeze([...lines]),
@@ -974,6 +1044,95 @@ function renderPolishedFrame({
 		},
 	});
 	return { lines, decorated: true };
+}
+
+/** Filled editors, for both Zentui's own editor and one it wraps. */
+function renderPanelFrame({
+	width,
+	source,
+	renderBase,
+	inspect,
+	getRightStatus,
+	uiTheme,
+	config,
+	getModelMeta,
+	getThinkingLevel,
+	getHostStatusIndicator,
+	borderColor,
+}: PanelFrameAdapterOptions): PolishedFrameResult {
+	const { left, right } = panelGeometry(config);
+	const baseWidth = width - left - right;
+	if (width < PANEL_MIN_WIDTH) return { lines: [...renderBase(width)], decorated: false };
+	let captured: { value: readonly string[]; capture?: AutocompleteCapture };
+	try {
+		captured = renderWithAutocompleteCapture(source, () => renderBase(baseWidth));
+	} catch {
+		return { lines: [...renderBase(width)], decorated: false };
+	}
+	const baseRendered = captured.value;
+	const undecorated = { lines: [...baseRendered], decorated: false };
+	try {
+		const { safe, ownedFrame } = inspect?.(baseRendered) ?? { safe: true };
+		if (!safe || (ownedFrame && !isPolishedFrameSplit(ownedFrame, baseRendered.length)))
+			return undecorated;
+		const frame = readBaseFrame(
+			config,
+			uiTheme,
+			baseRendered,
+			baseWidth,
+			source,
+			captured.capture,
+			ownedFrame,
+			inspect === undefined,
+		);
+		if (!frame) return undecorated;
+		const { editorLines, trailingLines: autocompleteLines, viewport } = frame;
+		const paddingX = frame.nativeFrame ? 0 : nativeHorizontalPadding(source, baseWidth);
+		const text = source.getText();
+		const sections = renderPanelEditor({
+			width,
+			editorLines,
+			autocompleteLines,
+			viewport,
+			uiTheme,
+			config,
+			modelMeta: getModelMeta(),
+			thinkingLevel: getThinkingLevel(),
+			rightStatus: getRightStatus?.(baseRendered),
+			shellMode: isShellModeInput(text),
+			paddingX,
+			borderColor,
+			empty: text === "",
+		});
+		const { lines, bodyRow, menuRow } = panelEditorRows(sections);
+		// A single railed row gets air around it, as in Accent Rail.
+		const air = lines.length === 1 ? 1 : 0;
+		if (air) lines.splice(0, 1, "", ...lines, "");
+		if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
+		// Filled editors have no border to put Pi's status in, so it stays above them.
+		const hostStatus = getHostStatusIndicator();
+		const statusRows = hostStatus ? renderHostStatusRows(hostStatus, width) : [];
+		lines.unshift(...statusRows);
+		const leadingRows = statusRows.length;
+		rememberNormalizedMouseLayout(lines, baseRendered, frame, {
+			body: editorMouseCells(sections.body.length, left, bodyRow + air + leadingRows),
+			// Native rows start with two cells for the selection arrow; the panel draws none.
+			completion: editorMouseCells(sections.menu.length, left - 2, menuRow + leadingRows),
+		});
+		POLISHED_FRAME_SPLITS.set(lines, {
+			rows: Object.freeze([...lines]),
+			split: {
+				editorLines,
+				trailingLines: autocompleteLines,
+				viewport,
+				nativeStatusLine: frame.nativeStatusLine,
+			},
+		});
+		return { lines, decorated: true };
+	} catch {
+		// Decoration is optional; the rows of this render are already complete.
+		return undecorated;
+	}
 }
 
 export class PolishedEditor extends CustomEditor {
@@ -1140,6 +1299,24 @@ export class PolishedEditor extends CustomEditor {
 			this.reportMinimalistDecoration(false);
 			return this.renderFallback(this.renderBase(width), width);
 		}
+		if (isPanelStyle(config.components.editor.style)) {
+			this.reportMinimalistDecoration(false);
+			this.reportWorkingLineBorder(false);
+			const result = renderPanelFrame({
+				width,
+				source: this as unknown as PanelFrameAdapterOptions["source"],
+				renderBase: (columns) => this.renderBase(columns),
+				uiTheme: this.uiTheme,
+				config,
+				getModelMeta: this.getModelMeta,
+				getThinkingLevel: this.getThinkingLevel,
+				getHostStatusIndicator: () => this.hostStatusIndicator,
+				borderColor: this.borderColor,
+			});
+			if (!result.decorated) return this.renderFallback(result.lines, width);
+			this.reportMetadataDecoration(!isRailEditorStyle(config.components.editor.style));
+			return result.lines;
+		}
 		if (config.components.editor.style === "accent-rail") {
 			this.reportMetadataDecoration(false);
 			this.reportWorkingLineBorder(false);
@@ -1224,8 +1401,8 @@ export class PolishedEditor extends CustomEditor {
 		}
 
 		const shellMode = isShellModeInput(this.getText());
-		const { railWidth } = getEditorChromeWidths(config, this.uiTheme, "\x1b[0m", shellMode);
-		const innerWidth = Math.max(0, width - railWidth);
+		const { gutter, endGutter } = polishedGeometry(config, requestedPadding(this));
+		const innerWidth = Math.max(0, width - gutter - endGutter);
 		let captured: { value: string[]; capture?: AutocompleteCapture };
 		try {
 			captured = renderWithAutocompleteCapture(this as unknown as AutocompleteEditorInternals, () =>
@@ -1495,6 +1672,27 @@ export class WrappedPolishedEditor implements EditorComponent {
 			this.reportMinimalistDecoration(false);
 			return this.renderFallback(this.renderBase(width), width);
 		}
+		if (isPanelStyle(config.components.editor.style)) {
+			this.reportMinimalistDecoration(false);
+			this.reportWorkingLineBorder(false);
+			const result = renderPanelFrame({
+				width,
+				source: this.base,
+				renderBase: (columns) => this.renderBase(columns),
+				inspect: (rendered) =>
+					inspectPolishedFrameProvenance(this.base, rendered, config, this.uiTheme),
+				getRightStatus: (rendered) => readVimStatus(this.base, this.uiTheme, rendered),
+				uiTheme: this.uiTheme,
+				config,
+				getModelMeta: this.getModelMeta,
+				getThinkingLevel: this.getThinkingLevel,
+				getHostStatusIndicator: () => this.hostStatusIndicator,
+				borderColor: this.borderColor,
+			});
+			if (!result.decorated) return this.renderFallback(result.lines, width);
+			this.reportMetadataDecoration(!isRailEditorStyle(config.components.editor.style));
+			return result.lines;
+		}
 		if (config.components.editor.style === "accent-rail") {
 			this.reportMetadataDecoration(false);
 			this.reportWorkingLineBorder(false);
@@ -1591,8 +1789,8 @@ export class WrappedPolishedEditor implements EditorComponent {
 		if (width <= 2) return this.renderFallback(this.renderBase(width), width);
 
 		const shellMode = isShellModeInput(this.base.getText());
-		const { railWidth } = getEditorChromeWidths(config, this.uiTheme, "\x1b[0m", shellMode);
-		const innerWidth = Math.max(0, width - railWidth);
+		const { gutter, endGutter } = polishedGeometry(config, requestedPadding(this.base));
+		const innerWidth = Math.max(0, width - gutter - endGutter);
 		let captured: { value: readonly string[]; capture?: AutocompleteCapture };
 		try {
 			captured = renderWithAutocompleteCapture(this.base, () => this.renderBase(innerWidth));

@@ -5,10 +5,11 @@ import { describe, expect, it } from "vitest";
 import { defaultConfig as runtimeDefaults } from "../extensions/zentui/config";
 import {
 	type EditorMetadataValues,
-	renderEditorMetadataFormat,
-	renderEditorMetadataFormatSplit,
+	renderEditorMetadataTokens,
 	sanitizeEditorMetadataText,
 } from "../extensions/zentui/editor-metadata-format";
+import { effectiveEditorPositions } from "../extensions/zentui/editor-templates";
+import { parseFooterFormat } from "../extensions/zentui/footer-format";
 import { composeEditorMetadataLine, renderPolishedEditorFrame } from "../extensions/zentui/ui";
 
 const defaultConfig = structuredClone(runtimeDefaults);
@@ -63,6 +64,20 @@ const values: EditorMetadataValues = {
 	cacheHitRate: 73.4,
 };
 
+type Rest = [EditorMetadataValues, Theme, typeof defaultConfig];
+const renderEditorMetadataFormat = (format: string, ...rest: Rest) =>
+	renderEditorMetadataTokens(parseFooterFormat(sanitizeEditorMetadataText(format)), ...rest);
+
+/** The bottom row as Outline fills it from one template. */
+function renderZones(format: string, ...[values, theme, config]: Rest) {
+	const own = structuredClone(config);
+	own.components.editor.styles.opencode.metadataFormat = format;
+	const { bottomLeft, bottomMiddle, bottomRight } = effectiveEditorPositions(own, "opencode");
+	const draw = (tokens: typeof bottomLeft) =>
+		renderEditorMetadataTokens(tokens, values, theme, config);
+	return { left: draw(bottomLeft), middle: draw(bottomMiddle), right: draw(bottomRight) };
+}
+
 function render(format: string, overrides: Partial<EditorMetadataValues> = {}): string {
 	return renderEditorMetadataFormat(
 		format,
@@ -72,62 +87,62 @@ function render(format: string, overrides: Partial<EditorMetadataValues> = {}): 
 	);
 }
 
-describe("renderEditorMetadataFormat", () => {
+describe("editor metadata templates", () => {
 	it("renders all supported variables in both syntaxes", () => {
 		expect(render(`$model|\${model_id}|$model_name|\${provider}|$thinking|\${session_name}`)).toBe(
-			"[accent]Model Label[border]|[accent]model-id[border]|[accent]Model Name[border]|[text]Provider[border]|[muted]high[border]|[border]Session",
+			"[accent]Model Label[dim]|[accent]model-id[dim]|[accent]Model Name[dim]|[muted]Provider[dim]|[warning]high[dim]|[dim]Session",
 		);
 	});
 
 	it("renders usage variables in both syntaxes without duplicating cache metadata", () => {
 		expect(render(`$context | \${tokens} | $cache_hit`)).toBe(
-			"[border]26.8%/272k[border] | [border]↑76k ↓1.6k[border] | [border]73.4%",
+			"[dim]26.8%/272k[dim] | [dim]↑76k ↓1.6k[dim] | [dim]73.4%",
 		);
 		expect(render(`\${context} | $tokens | \${cache_hit}`)).toBe(
-			"[border]26.8%/272k[border] | [border]↑76k ↓1.6k[border] | [border]73.4%",
+			"[dim]26.8%/272k[dim] | [dim]↑76k ↓1.6k[dim] | [dim]73.4%",
 		);
 		expect(render("$tokens")).not.toContain("73.4%");
 		expect(render("$cache_hit")).not.toMatch(/[↑↓]/);
 		expect(render("($context)( · $tokens)( · $cache_hit)")).toBe(
-			"[border]26.8%/272k[border] · [border]↑76k ↓1.6k[border] · [border]73.4%",
+			"[dim]26.8%/272k[dim] · [dim]↑76k ↓1.6k[dim] · [dim]73.4%",
 		);
 	});
 
 	it("renders unavailable cache-hit metadata as zero", () => {
 		expect(render("before( · $cache_hit)", { cacheHitRate: undefined })).toBe(
-			"[border]before[border] · [border]0.0%",
+			"[dim]before[dim] · [dim]0.0%",
 		);
 	});
 
 	it("uses conditional groups for optional values", () => {
 		expect(render("$model( · $thinking)", { thinking: "off" })).toBe("[accent]Model Label");
-		expect(render("$model( · $thinking)")).toBe("[accent]Model Label[border] · [muted]high");
+		expect(render("$model( · $thinking)")).toBe("[accent]Model Label[dim] · [warning]high");
 		expect(
 			render("$model( · $model_name)( · $session_name)", { modelName: "", sessionName: "" }),
 		).toBe("[accent]Model Label");
-		expect(render("before((literal))after")).toBe("[border]before[border]literal[border]after");
+		expect(render("before((literal))after")).toBe("[dim]before[dim]literal[dim]after");
 	});
 
 	it("shows host fast-mode metadata without leaving punctuation when off", () => {
 		expect(render("$model( · $fast_mode)", { fastMode: "fast" })).toBe(
-			"[accent]Model Label[border] · [accent]fast",
+			"[accent]Model Label[dim] · [accent]fast",
 		);
 		expect(render(`$model( · \${fast_mode})`, { fastMode: "ultrafast" })).toBe(
-			"[accent]Model Label[border] · [accent]ultrafast",
+			"[accent]Model Label[dim] · [accent]ultrafast",
 		);
 		expect(render("$model( · $fast_mode)")).toBe("[accent]Model Label");
 	});
 
 	it("renders unknown variables and fill as empty", () => {
-		expect(render("a$unknown-b$fill-c($unknown)($fill)")).toBe("[border]a[border]-b[border]-c");
+		expect(render("a$unknown-b$fill-c($unknown)($fill)")).toBe("[dim]a[dim]-b[dim]-c");
 	});
 
 	it("preserves the default layout and hides thinking when off", () => {
 		expect(render(defaultConfig.editorMetadataFormat, { thinking: "off" })).toBe(
-			"[accent]Model Label[border]  [text]Provider",
+			"[accent]Model Label[dim] [muted]Provider",
 		);
 		expect(render(defaultConfig.editorMetadataFormat)).toBe(
-			"[accent]Model Label[border]  [text]Provider[border]  [muted]high",
+			"[accent]Model Label[dim] [muted]Provider[dim] · [warning]high",
 		);
 	});
 
@@ -153,8 +168,8 @@ describe("renderEditorMetadataFormat", () => {
 		expect(rendered).toContain("[success]Model Name");
 		expect(rendered).toContain("[syntaxKeyword]Provider");
 		expect(rendered).toContain("[thinkingHigh]high");
-		expect(rendered).toContain("[border]Session");
-		expect(rendered).toContain("[border] literal");
+		expect(rendered).toContain("[dim]Session");
+		expect(rendered).toContain("[dim] literal");
 	});
 
 	it("falls back to the shared thinking color", () => {
@@ -223,7 +238,7 @@ describe("renderEditorMetadataFormat", () => {
 				model: "\u001b]8;;https://example.com\u0007bad\u001b]8;;\u0007\r\n  model\u0000",
 			},
 		);
-		expect(rendered).toBe("[border]lit  x y:[accent]bad   model");
+		expect(rendered).toBe("[dim]lit  x y:[accent]bad   model");
 		expect(rendered).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
 	});
 });
@@ -232,20 +247,17 @@ describe("editor metadata zones", () => {
 	it("keeps no-fill rendering byte-for-byte equivalent", () => {
 		const format = "$model( · $provider)(nested $fill)";
 		const legacy = renderEditorMetadataFormat(format, values, makeTheme(), defaultConfig);
-		const zones = renderEditorMetadataFormatSplit(format, values, makeTheme(), defaultConfig);
+		const zones = renderZones(format, values, makeTheme(), defaultConfig);
 		expect(zones).toEqual({ left: legacy, middle: "", right: "" });
 		expect(composeEditorMetadataLine(zones, undefined, 5)).toBe(legacy);
 	});
 
 	it("keeps nested fill non-structural when a top-level fill creates zones", () => {
-		expect(
-			renderEditorMetadataFormatSplit(
-				"$model$fill(nested $fill)",
-				values,
-				makeTheme(),
-				defaultConfig,
-			),
-		).toEqual({ left: "[accent]Model Label", middle: "", right: "" });
+		expect(renderZones("$model$fill(nested $fill)", values, makeTheme(), defaultConfig)).toEqual({
+			left: "[accent]Model Label",
+			middle: "",
+			right: "",
+		});
 	});
 
 	it("aligns one-fill left and right zones", () => {
@@ -261,7 +273,7 @@ describe("editor metadata zones", () => {
 	});
 
 	it("drops conditional empty zones and keeps content after extra fills on the right", () => {
-		const conditional = renderEditorMetadataFormatSplit(
+		const conditional = renderZones(
 			"$model$fill( · $session_name)$fill($context)",
 			{ ...values, sessionName: "" },
 			makeTheme(),
@@ -270,10 +282,10 @@ describe("editor metadata zones", () => {
 		expect(conditional).toEqual({
 			left: "[accent]Model Label",
 			middle: "",
-			right: "[border]26.8%/272k",
+			right: "[dim]26.8%/272k",
 		});
 
-		const extra = renderEditorMetadataFormatSplit(
+		const extra = renderZones(
 			"$model$fill$provider$fill$thinking$fill$session_name",
 			values,
 			makeTheme(),
@@ -281,8 +293,8 @@ describe("editor metadata zones", () => {
 		);
 		expect(extra).toEqual({
 			left: "[accent]Model Label",
-			middle: "[text]Provider",
-			right: "[muted]high[border]Session",
+			middle: "[muted]Provider",
+			right: "[warning]high[dim]Session",
 		});
 	});
 
@@ -339,11 +351,11 @@ describe("editor metadata zones", () => {
 	});
 
 	it.each([
-		["opencode", 2, "regular-left", "regular-right"],
-		["opencode-copy-friendly", 1, "copy-left", "copy-right"],
+		["opencode", 2, 0, "regular-left", "regular-right"],
+		["opencode-copy-friendly", 1, 1, "copy-left", "copy-right"],
 	] as const)(
 		"uses the %s metadata format and its chrome budget",
-		(style, chromeWidth, expectedLeft, expectedRight) => {
+		(style, chromeWidth, endWidth, expectedLeft, expectedRight) => {
 			const config = structuredClone(defaultConfig);
 			config.components.editor.style = style;
 			config.components.editor.styles.opencode.metadataFormat =
@@ -362,9 +374,10 @@ describe("editor metadata zones", () => {
 				(line) => line.includes(expectedLeft) && line.includes(expectedRight),
 			);
 			expect(metadata).toBeDefined();
-			expect(visibleWidth(metadata ?? "")).toBe(width);
 			const plain = stripVTControlCharacters(metadata ?? "");
 			expect(plain.indexOf(expectedLeft)).toBe(chromeWidth);
+			// Both edges keep the same margin, so the row lines up with the draft.
+			expect(plain.length).toBe(width - endWidth);
 			expect(plain.endsWith(expectedRight)).toBe(true);
 		},
 	);
@@ -440,7 +453,7 @@ describe("Opencode conditional join separator", () => {
 				);
 				expect(stripVTControlCharacters(output)).toBe(expected);
 				expect(
-					renderEditorMetadataFormatSplit(
+					renderZones(
 						config.components.editor.styles[style].metadataFormat,
 						inputs,
 						makeAnsiTheme(),
@@ -464,7 +477,7 @@ describe("Opencode conditional join separator", () => {
 					makeTheme(),
 					config,
 				),
-			).toBe("[border]Session[accent]Model");
+			).toBe("[dim]Session[accent]Model");
 			expect(
 				renderEditorMetadataFormat(
 					"$session_name$join_sep$model_name",
@@ -472,7 +485,7 @@ describe("Opencode conditional join separator", () => {
 					makeTheme(),
 					config,
 				),
-			).toBe("[border]Session[border] · [accent]Model");
+			).toBe("[dim]Session[dim] · [accent]Model");
 		},
 	);
 
@@ -515,7 +528,7 @@ describe("Opencode conditional join separator", () => {
 				),
 			),
 		).toBe("Session界");
-		const zones = renderEditorMetadataFormatSplit(
+		const zones = renderZones(
 			"$session_name$join_sep$fill$join_sep$build$fill$blank$join_sep",
 			inputs,
 			makeAnsiTheme(),

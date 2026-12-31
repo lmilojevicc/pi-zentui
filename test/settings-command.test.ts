@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
 	getKeybindings,
@@ -11,6 +12,7 @@ import { renderAccentRailEditorFrame } from "../extensions/zentui/accent-rail-ed
 import {
 	defaultConfig,
 	type EditorComponentConfig,
+	type EditorComponentPatch,
 	type ExtensionStatusColorMode,
 	type ExtensionStatusPlacement,
 	type FooterComponentConfig,
@@ -19,7 +21,7 @@ import {
 	type ThinkingStepsComponentConfig,
 	type ThinkingStepsMode,
 	type ToolDisplayComponentPatch,
-	type UserMessagesComponentConfig,
+	type UserMessagesComponentPatch,
 	type WorkingLineComponentPatch,
 } from "../extensions/zentui/config";
 import { componentPresets, getComponentPreset, type PresetId } from "../extensions/zentui/presets";
@@ -43,7 +45,7 @@ const sectionNames = [
 	"Footer",
 	"Extension statuses",
 ] as const;
-/** Under the default Opencode preset; other setups leave out or add rows. */
+/** Under the default OpenCode Outline preset; other setups leave out or add rows. */
 const toolDisplayRowLabels = [
 	"Enabled",
 	"Preset",
@@ -158,11 +160,12 @@ function createHarness(
 	sessionLifecycle.start();
 	const calls = {
 		presets: [] as PresetId[],
-		editor: [] as Partial<EditorComponentConfig>[],
+		editor: [] as object[],
 		polished: [] as Array<Record<string, unknown>>,
 		polishedCopyFriendly: [] as Array<Record<string, unknown>>,
+		panel: [] as Array<[string, Record<string, unknown>]>,
 		accentRail: [] as Array<Record<string, unknown>>,
-		messages: [] as Partial<UserMessagesComponentConfig>[],
+		messages: [] as UserMessagesComponentPatch[],
 		thinkingSteps: [] as Partial<ThinkingStepsComponentConfig>[],
 		toolDisplay: [] as ToolDisplayComponentPatch[],
 		workingLine: [] as WorkingLineComponentPatch[],
@@ -186,14 +189,22 @@ function createHarness(
 			calls.presets.push(id);
 			const preset = getComponentPreset(id);
 			for (const owner of ["editor", "footer", "userMessages"] as const) {
-				Object.assign(config.components[owner], preset?.components[owner]);
+				const { styles } = config.components[owner];
+				Object.assign(config.components[owner], preset?.components[owner], { styles });
 			}
+			const slab = preset?.components.userMessages.styles?.slab;
+			if (slab) Object.assign(config.components.userMessages.styles.slab, slab);
 			return { applied: true };
 		},
 		reconcilePresetEditor: () => ({ applied: true }),
-		setEditorComponent(patch: Partial<EditorComponentConfig>) {
+		setEditorComponent(
+			patch: Partial<EditorComponentConfig> & Pick<EditorComponentPatch, "railGlyphs">,
+		) {
+			const { railGlyphs, ...ordinary } = patch;
 			calls.editor.push(patch);
-			Object.assign(config.components.editor, patch);
+			Object.assign(config.components.editor, ordinary);
+			for (const [style, railGlyph] of Object.entries(railGlyphs ?? {}))
+				Object.assign(config.components.editor.styles[style as "opencode"], { railGlyph });
 			return { applied: true };
 		},
 		setPolished(patch: Record<string, unknown>) {
@@ -204,6 +215,10 @@ function createHarness(
 			calls.polishedCopyFriendly.push(patch);
 			Object.assign(config.components.editor.styles["opencode-copy-friendly"], patch);
 		},
+		setPanelEditor(style: "opencode-filled", patch: Record<string, unknown>) {
+			calls.panel.push([style, patch]);
+			Object.assign(config.components.editor.styles[style], patch);
+		},
 		setAccentRail(patch: Record<string, unknown>) {
 			calls.accentRail.push(patch);
 			Object.assign(config.components.editor.styles["accent-rail"], patch);
@@ -212,9 +227,14 @@ function createHarness(
 			calls.minimalist.push(patch);
 			Object.assign(config.components.editor.styles.minimalist, patch);
 		},
-		setUserMessagesComponent(patch: Partial<UserMessagesComponentConfig>) {
+		setUserMessagesComponent(patch: UserMessagesComponentPatch) {
 			calls.messages.push(patch);
-			Object.assign(config.components.userMessages, patch);
+			const { opencodeFilled, slab, railGlyphs, ...ordinary } = patch;
+			Object.assign(config.components.userMessages, ordinary);
+			for (const [style, railGlyph] of Object.entries(railGlyphs ?? {}))
+				Object.assign(config.components.userMessages.styles[style as "framed"], { railGlyph });
+			Object.assign(config.components.userMessages.styles["opencode-filled"], opencodeFilled);
+			Object.assign(config.components.userMessages.styles.slab, slab);
 		},
 		getToolDisplayStatus: () => ({
 			available: true,
@@ -558,13 +578,16 @@ describe("component-oriented /zentui settings", () => {
 		expectFocusOrder(component, [
 			"Editor",
 			"Editor style",
-			"Rail glyph",
+			"Copy-friendly",
+			"Rail icon",
 			"Editor colors",
 			"Codex quota",
 			"Editor model label",
 			"Editor border color",
 			"Editor viewport indicators",
+			"Live Markdown",
 			"Completion menu",
+			"Metadata templates",
 
 			"Color overrides",
 			"Individual custom value colors",
@@ -574,8 +597,9 @@ describe("component-oriented /zentui settings", () => {
 		expectFocusOrder(component, [
 			"User messages",
 			"Message style",
+			"Copy-friendly",
 			"Message colors",
-			"Rail glyph",
+			"Rail icon",
 			"Color overrides",
 		]);
 		component.handleInput("\t");
@@ -724,12 +748,12 @@ describe("component-oriented /zentui settings", () => {
 		expectFocusOrder(component, [
 			"Editor",
 			"Editor style",
-			"Rail glyph",
 			"Editor colors",
 			"Codex quota",
 			"Editor model label",
 			"Editor border color",
 			"Editor viewport indicators",
+			"Live Markdown",
 			"Path",
 			"Context text",
 			"Context gauge",
@@ -749,8 +773,9 @@ describe("component-oriented /zentui settings", () => {
 		expectFocusOrder(component, [
 			"User messages",
 			"Message style",
+			"Copy-friendly",
 			"Message colors",
-			"Rail glyph",
+			"Rail icon",
 			"Color overrides",
 		]);
 	});
@@ -824,19 +849,95 @@ describe("component-oriented /zentui settings", () => {
 		goToSection(component, "Editor");
 		selectLabel(component, "Editor style");
 		component.handleInput(" ");
-		expect(focusedRow(component)).toContain("> Editor style");
-		expect(focusedRow(component)).toContain("Opencode (copy-friendly)");
-		component.handleInput(" ");
+		for (const style of ["Slab", "Flex", "Chips"]) {
+			expect(focusedRow(component)).toMatch(new RegExp(`> Editor style\\s+${style}$`));
+			// They draw no rail, and their positions are the same action as elsewhere.
+			expect(component.render(200).join("\n")).not.toContain("Rail icon");
+			selectLabel(component, "Metadata templates");
+			selectLabel(component, "Editor style");
+			component.handleInput(" ");
+		}
 		expect(focusedRow(component)).toContain("> Editor style");
 		expect(focusedRow(component)).toContain("Accent Rail");
 		component.handleInput(" ");
+		expect(focusedRow(component)).toContain("Double rail");
+		component.handleInput(" ");
 		expect(focusedRow(component)).toContain("> Editor style");
 		expect(focusedRow(component)).toContain("Minimalist");
+		component.handleInput(" ");
+		expect(focusedRow(component)).toMatch(/> Editor style\s+OpenCode$/);
+		component.handleInput(" ");
+		expect(focusedRow(component)).toContain("OpenCode Outline");
+		expect(harness.calls.editor).toEqual([
+			{ style: "slab" },
+			{ style: "flex" },
+			{ style: "chips" },
+			{ style: "accent-rail" },
+			{ style: "double-rail" },
+			{ style: "minimalist" },
+			{ style: "opencode-filled" },
+			{ style: "opencode" },
+		]);
+	});
+
+	it("switches copy-friendly and the OpenCode rail for the editor and messages separately", async () => {
+		const current = cloneConfig();
+		const harness = createHarness(current);
+		await harness.command().handler("editor", harness.ctx);
+		const component = harness.component();
+		selectLabel(component, "Copy-friendly");
+		component.handleInput(" ");
+		expect(focusedRow(component)).toMatch(/> Copy-friendly\s+enabled/);
+		component.handleInput(" ");
+		expect(focusedRow(component)).toMatch(/> Copy-friendly\s+disabled/);
+		current.components.editor.style = "opencode-filled";
+		current.components.userMessages.style = "opencode-filled";
+		component.handleInput("\t");
+		component.handleInput("\x1b[Z");
+		selectLabel(component, "Rail");
+		expect(focusedRow(component)).toContain("Thin ┃");
+		component.handleInput(" ");
+		expect(focusedRow(component)).toContain("Solid ▐");
+		selectLabel(component, "Copy-friendly");
+		component.handleInput(" ");
+		expect(component.render(160).join("\n")).not.toContain("Rail icon");
+		selectLabel(component, "Rail");
+		expect(component.render(160).join("\n")).toContain("Copy-friendly leaves it out");
 		expect(harness.calls.editor).toEqual([
 			{ style: "opencode-copy-friendly" },
-			{ style: "accent-rail" },
-			{ style: "minimalist" },
+			{ style: "opencode" },
 		]);
+		expect(harness.calls.panel).toEqual([
+			["opencode-filled", { rail: "solid" }],
+			["opencode-filled", { copyFriendly: true }],
+		]);
+
+		component.handleInput("\t");
+		selectLabel(component, "Rail");
+		component.handleInput(" ");
+		selectLabel(component, "Copy-friendly");
+		component.handleInput(" ");
+		expect(harness.calls.messages).toEqual([
+			{ opencodeFilled: { rail: "solid" } },
+			{ opencodeFilled: { copyFriendly: true } },
+		]);
+	});
+
+	it("switches the padding of Slab messages, and offers it for no other style", async () => {
+		const current = cloneConfig();
+		const harness = createHarness(current);
+		await harness.command().handler("", harness.ctx);
+		const component = harness.component();
+		goToSection(component, "User messages");
+		expect(component.render(160).join("\n")).not.toContain("Padding");
+		current.components.userMessages.style = "slab";
+		component.handleInput("\t");
+		component.handleInput("\x1b[Z");
+		selectLabel(component, "Padding");
+		expect(focusedRow(component)).toContain("disabled");
+		component.handleInput(" ");
+		expect(focusedRow(component)).toContain("enabled");
+		expect(harness.calls.messages).toEqual([{ slab: { padded: true } }]);
 	});
 
 	it("configures Opencode completion menus independently", async () => {
@@ -852,7 +953,7 @@ describe("component-oriented /zentui settings", () => {
 		expect(harness.calls.polished).toEqual([{ completionMenu: "native" }]);
 		expect(harness.calls.polishedCopyFriendly).toEqual([]);
 
-		selectLabel(component, "Editor style");
+		selectLabel(component, "Copy-friendly");
 		component.handleInput(" ");
 		selectLabel(component, "Completion menu");
 		expect(focusedRow(component)).toContain("palette");
@@ -900,25 +1001,86 @@ describe("component-oriented /zentui settings", () => {
 		expect(current.components.editor.styles["accent-rail"].transparent).toBe(false);
 	});
 
+	it("keeps the Outline's Copy-friendly switch across a visit to another screen", async () => {
+		let visit = 0;
+		const current = cloneConfig();
+		current.components.editor.style = "opencode-copy-friendly";
+		const harness = createHarness(
+			current,
+			{},
+			{
+				select: async () => undefined,
+				async custom(factory: (...args: unknown[]) => unknown) {
+					let outcome: unknown;
+					const component = factory({ requestRender() {} }, theme(), {}, (value: unknown) => {
+						outcome = value;
+					}) as Component;
+					visit += 1;
+					selectLabel(component, "Editor style");
+					if (visit === 1) {
+						component.handleInput(" ");
+						selectLabel(component, "Metadata templates");
+						component.handleInput(" ");
+					} else {
+						for (let index = 0; index < 7; index += 1) component.handleInput(" ");
+						component.handleInput("\x1b");
+					}
+					return outcome;
+				},
+			},
+		);
+		await harness.command().handler("editor", harness.ctx);
+		expect(visit).toBe(2);
+		expect(harness.calls.editor.at(0)).toEqual({ style: "slab" });
+		expect(harness.calls.editor.at(-1)).toEqual({ style: "opencode-copy-friendly" });
+	});
+
+	it("says when the border color has nothing to color", async () => {
+		for (const [style, copyFriendly, inactive] of [
+			["slab", false, true],
+			["opencode-filled", false, false],
+			["opencode-filled", true, true],
+			["minimalist", false, false],
+		] as const) {
+			const current = cloneConfig();
+			current.components.editor.style = style;
+			current.components.editor.styles["opencode-filled"].copyFriendly = copyFriendly;
+			const harness = createHarness(current);
+			await harness.command().handler("editor", harness.ctx);
+			const component = harness.component();
+			selectLabel(component, "Editor border color");
+			expect(component.render(200).join("\n").includes("Inactive now")).toBe(inactive);
+		}
+	});
+
 	it("shows friendly message style labels and restores focus after rebuild", async () => {
 		const harness = createHarness();
 		await harness.command().handler("messages", harness.ctx);
 		const component = harness.component();
 		selectLabel(component, "Message style");
-		expect(focusedRow(component)).toContain("Framed");
+		expect(focusedRow(component)).toContain("OpenCode Outline");
+		for (const label of ["Slab", "Folder", "Hatched header", "Messenger", "Compact", "Labeled"]) {
+			component.handleInput(" ");
+			expect(focusedRow(component)).toContain("> Message style");
+			expect(focusedRow(component)).toContain(label);
+		}
+		selectLabel(component, "Message style");
 		component.handleInput(" ");
-		expect(focusedRow(component)).toContain("> Message style");
-		expect(focusedRow(component)).toContain("Framed (copy-friendly)");
 		component.handleInput(" ");
-		expect(focusedRow(component)).toContain("> Message style");
-		expect(focusedRow(component)).toContain("Compact");
+		selectLabel(component, "Copy-friendly");
 		component.handleInput(" ");
-		expect(focusedRow(component)).toContain("> Message style");
-		expect(focusedRow(component)).toContain("Labeled");
-		expect(harness.calls.messages).toEqual([
-			{ style: "framed-copy-friendly" },
-			{ style: "compact" },
-			{ style: "labeled" },
+		// Going through every style keeps the switch.
+		selectLabel(component, "Message style");
+		for (let index = 0; index < 8; index += 1) component.handleInput(" ");
+		const others = ["slab", "folder", "hatched", "messenger", "compact", "labeled"];
+		expect(harness.calls.messages.map(({ style }) => style)).toEqual([
+			...others,
+			"opencode-filled",
+			"framed",
+			"framed-copy-friendly",
+			...others,
+			"opencode-filled",
+			"framed-copy-friendly",
 		]);
 	});
 
@@ -972,22 +1134,66 @@ describe("component-oriented /zentui settings", () => {
 		expect(harness.calls.footer).toEqual([{ colorSource: "theme" }, { modelLabel: "name" }]);
 	});
 
+	it("turns Live Markdown on and shows it in the preview", async () => {
+		const harness = createHarness();
+		await harness.command().handler("editor", harness.ctx);
+		const component = harness.component();
+		expect(row(component, "Live Markdown")).toContain("disabled");
+		expect(component.render(200).join("\n")).not.toContain("**this change**");
+		component.handleInput(" ");
+		expect(harness.calls.editor).toEqual([{ liveMarkdown: true }]);
+		expect(row(component, "Live Markdown")).toContain("enabled");
+		expect(stripVTControlCharacters(component.render(200).join("\n"))).toContain("**this change**");
+	});
+
+	it("marks the message colors as unused for Slab only and names a blank rail", async () => {
+		const config = cloneConfig();
+		config.components.userMessages.style = "slab";
+		config.components.editor.style = "accent-rail";
+		Object.assign(config.components.editor.styles["accent-rail"], { rail: " ", asciiRail: " " });
+		const harness = createHarness(config);
+		await harness.command().handler("messages", harness.ctx);
+		let component = harness.component();
+		selectLabel(component, "Message colors");
+		expect(component.render(200).join("\n")).toContain("Saved for other message styles");
+		selectLabel(component, "Message style");
+		component.handleInput(" ");
+		selectLabel(component, "Message colors");
+		expect(component.render(200).join("\n")).not.toContain("Inactive now");
+		await harness.command().handler("editor", harness.ctx);
+		component = harness.component();
+		expect(row(component, "Rail icon")).toContain("Blank");
+		selectLabel(component, "Rail icon");
+		component.handleInput(" ");
+		expect(harness.calls.editor).toEqual([{ railGlyphs: { "accent-rail": null } }]);
+	});
+
 	it("keeps the editor rail and the user-message rail controls independent", async () => {
 		const harness = createHarness();
 		await harness.command().handler("", harness.ctx);
 		const component = harness.component();
 		goToSection(component, "Editor");
-		selectLabel(component, "Rail glyph");
-		expect(row(component, "Rail glyph")).toContain("Default");
+		selectLabel(component, "Rail icon");
+		expect(row(component, "Rail icon")).toContain("Default");
 		component.handleInput(" ");
-		expect(harness.calls.editor).toEqual([{ rail: "│", asciiRail: "│" }]);
+		expect(harness.calls.editor).toEqual([{ railGlyphs: { opencode: "│" } }]);
 		expect(harness.calls.messages).toEqual([]);
 
 		component.handleInput("\t");
-		selectLabel(component, "Rail glyph");
+		selectLabel(component, "Rail icon");
 		component.handleInput(" ");
-		expect(harness.calls.messages).toEqual([{ rail: "│", asciiRail: "│" }]);
-		expect(harness.calls.editor).toEqual([{ rail: "│", asciiRail: "│" }]);
+		expect(harness.calls.messages).toEqual([{ railGlyphs: { framed: "│" } }]);
+		expect(harness.calls.editor).toEqual([{ railGlyphs: { opencode: "│" } }]);
+		// Another style starts from its own default.
+		selectLabel(component, "Message style");
+		for (const style of ["Slab", "Folder", "Hatched header"]) {
+			component.handleInput(" ");
+			expect(focusedRow(component)).toContain(style);
+		}
+		expect(row(component, "Rail icon")).toContain("Default");
+		selectLabel(component, "Message style");
+		component.handleInput(" ");
+		expect(component.render(200).join("\n")).not.toContain("Rail icon");
 	});
 
 	it("rebuilds failed persistence with effective values and attempted-row focus", async () => {
@@ -1048,6 +1254,7 @@ describe("component-oriented /zentui settings", () => {
 		expect(harness.calls.editor).toEqual([]);
 		expect(harness.notifications).toHaveLength(1);
 		expect(harness.notifications[0]).toMatch(/^Usage:/);
+		for (const { id } of componentPresets) expect(harness.notifications[0]).toContain(id);
 		expect(harness.notifications[0]).not.toMatch(/fixed[-_ ]editor/i);
 	});
 
@@ -1728,7 +1935,7 @@ describe("component-oriented /zentui settings", () => {
 		expect(editor).toContain("Explain this change safely.");
 		expect(editor).not.toContain("Editor preview");
 		expect(vi.getTimerCount()).toBe(0);
-		selectLabel(component, "Editor style");
+		selectLabel(component, "Copy-friendly");
 		component.handleInput(" ");
 		const copyFriendly = component.render(100).join("\n");
 		expect(copyFriendly).not.toBe(editor);
@@ -1740,9 +1947,14 @@ describe("component-oriented /zentui settings", () => {
 		component.handleInput(" ");
 		expect(component.render(100).join("\n")).not.toContain("↑ 2 more");
 		selectLabel(component, "Editor style");
-		component.handleInput(" ");
-		const accentRail = component.render(100).join("\n");
-		expect(accentRail).not.toBe(copyFriendly);
+		const seen = new Set([copyFriendly]);
+		for (const _style of ["slab", "flex", "chips", "accent-rail", "double-rail"]) {
+			component.handleInput(" ");
+			const preview = component.render(100).join("\n");
+			expect(preview).toContain("Explain this change safely.");
+			seen.add(preview);
+		}
+		expect(seen.size).toBe(6);
 		selectLabel(component, "Editor style");
 		component.handleInput(" ");
 		const minimalist = component.render(100).join("\n");
@@ -1759,7 +1971,7 @@ describe("component-oriented /zentui settings", () => {
 		expect(messages).not.toContain("User message preview");
 		expect(harness.calls.messages).toEqual([]);
 		expect(vi.getTimerCount()).toBe(0);
-		selectLabel(component, "Message style");
+		selectLabel(component, "Copy-friendly");
 		component.handleInput(" ");
 		const copyFriendlyMessage = component.render(100).join("\n");
 		expect(copyFriendlyMessage).not.toBe(messages);
@@ -2083,6 +2295,7 @@ describe("preset commands and Appearance selection", () => {
 				?.map(({ value }) => value),
 		).toEqual(componentPresets.map(({ id }) => `preset ${id}`));
 		expect(harness.command().getArgumentCompletions("preset opencode-")).toEqual([
+			{ value: "preset opencode-filled", label: "preset opencode-filled" },
 			{ value: "preset opencode-copy-friendly", label: "preset opencode-copy-friendly" },
 		]);
 		expect(harness.command().getArgumentCompletions("preset nope")).toBeNull();
@@ -2091,13 +2304,13 @@ describe("preset commands and Appearance selection", () => {
 	it("derives Custom on reopen and restores a name when selections match again", async () => {
 		const harness = createHarness();
 		await harness.command().handler("", harness.ctx);
-		expect(focusedRow(harness.component())).toMatch(/Preset.*Opencode/);
+		expect(focusedRow(harness.component())).toMatch(/Preset.*OpenCode Outline/);
 		harness.config.components.userMessages.style = "labeled";
 		await harness.command().handler("", harness.ctx);
 		expect(focusedRow(harness.component())).toMatch(/Preset.*Custom/);
 		harness.config.components.userMessages.style = "framed";
 		await harness.command().handler("", harness.ctx);
-		expect(focusedRow(harness.component())).toMatch(/Preset.*Opencode/);
+		expect(focusedRow(harness.component())).toMatch(/Preset.*OpenCode Outline/);
 	});
 
 	it("keeps focus while cycling presets from Custom and recomputes Custom after individual changes", async () => {
@@ -2178,9 +2391,9 @@ describe("preset commands and Appearance selection", () => {
 			expect(config).toEqual(before);
 			if (source === "settings") {
 				expect(harness.doneCalls()).toBe(0);
-				expect(focusedRow(harness.component())).toMatch(/Preset.*Opencode/);
+				expect(focusedRow(harness.component())).toMatch(/Preset.*OpenCode Outline/);
 				harness.component().handleInput("\r");
-				expect(focusedRow(harness.component())).toMatch(/Preset.*Opencode/);
+				expect(focusedRow(harness.component())).toMatch(/Preset.*OpenCode Outline/);
 				harness.notificationEvents.pop();
 			}
 			expect(harness.notificationEvents).toEqual([

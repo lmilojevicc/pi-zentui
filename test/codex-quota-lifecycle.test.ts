@@ -212,7 +212,14 @@ it("reconciles quota demand across live editor styles with Native Footer", async
 	await emit("model_select");
 	await vi.advanceTimersByTimeAsync(120_000);
 	expect(http).toHaveBeenCalledOnce();
-	for (const style of ["opencode-copy-friendly", "accent-rail", "minimalist"] as const) {
+	// Copy-friendly otherwise uses the format customized above.
+	editor.styles["opencode-copy-friendly"].metadataFormat = "$model( · $codex_quota)";
+	for (const style of [
+		"opencode-copy-friendly",
+		"accent-rail",
+		"double-rail",
+		"minimalist",
+	] as const) {
 		editor.style = style;
 		await emit("model_select");
 		await flush();

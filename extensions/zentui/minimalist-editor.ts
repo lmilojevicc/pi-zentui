@@ -84,6 +84,8 @@ export type MinimalistFrameOptions = {
 	width: number;
 	editorLines: string[];
 	autocompleteLines?: string[];
+	/** Padding the native editor drew around `editorLines`; the menu rows get the same. */
+	paddingX?: number;
 	viewport?: {
 		above?: string;
 		below?: string;
@@ -449,6 +451,9 @@ function renderTemplateBuiltin(
 	};
 	const isolated: MinimalistEditorMetadata = { cwd: "" };
 	switch (name) {
+		case "context_percent":
+			isolated.contextPercent = metadata.contextPercent;
+			break;
 		case "cwd":
 			return renderBottomRight(metadata, uiTheme, config);
 		case "git_branch":
@@ -632,6 +637,7 @@ export function renderMinimalistFrame({
 	width,
 	editorLines,
 	autocompleteLines = [],
+	paddingX = 0,
 	viewport,
 	inputText,
 	metadata,
@@ -896,7 +902,7 @@ export function renderMinimalistFrame({
 	);
 	const autocomplete = renderFramedAutocompleteRows({
 		width,
-		lines: autocompleteLines,
+		lines: autocompleteLines.map((line) => `${" ".repeat(paddingX)}${line}`),
 		renderBorder,
 	});
 	return clampLines([top, ...content, ...autocomplete, bottom], width);

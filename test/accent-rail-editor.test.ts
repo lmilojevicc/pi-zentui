@@ -46,7 +46,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: config(),
 		});
-		expect(rows.map(plain)).toEqual(["▎ draft             "]);
+		expect(rows.map(plain)).toEqual(["▍ draft             "]);
 	});
 
 	it("renders a full-width filled rail surface for every input row", () => {
@@ -57,7 +57,7 @@ describe("accent rail editor frame", () => {
 			config: config(),
 		});
 
-		expect(rows.map(plain)).toEqual(["▎ Ask anything      ", "▎ continuation      "]);
+		expect(rows.map(plain)).toEqual(["▍ Ask anything      ", "▍ continuation      "]);
 		for (const row of rows) {
 			expect(visibleWidth(row)).toBe(20);
 			expect(row).toContain("\x1b[48;5;234m");
@@ -76,11 +76,11 @@ describe("accent rail editor frame", () => {
 		});
 		expect(rows).toHaveLength(4);
 		expect(rows.slice(1).map(plain)).toEqual([
-			"▎ settings          ",
+			"▍ settings          ",
 			"  files             ",
 			"→ linked            ",
 		]);
-		expect(rows[1]).toContain("\x1b[38;5;215m▎\x1b[39m \x1b[38;5;39msettings");
+		expect(rows[1]).toContain("\x1b[38;5;215m▍\x1b[39m \x1b[38;5;39msettings");
 		for (const row of rows.slice(1)) {
 			expect(row).toContain("\x1b[48;5;234m");
 			expect(visibleWidth(row)).toBe(20);
@@ -98,7 +98,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: config(),
 		});
-		expect(rows[1]).toContain("\x1b[38;5;215m▎\x1b[39m \u009b38;5;39msettings\u009b0m");
+		expect(rows[1]).toContain("\x1b[38;5;215m▍\x1b[39m \u009b38;5;39msettings\u009b0m");
 		expect(rows[2]).toContain(erased);
 		expect(plain(rows[2] ?? "")).toContain("→ unsafe");
 		expect(rows[3]).toContain(c1Erased);
@@ -121,7 +121,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: config(),
 		});
-		expect(minimum.map(plain)).toEqual(["▎ d"]);
+		expect(minimum.map(plain)).toEqual(["▍ d"]);
 	});
 
 	it("keeps ANSI, combining text, and emoji within the requested width", () => {
@@ -131,7 +131,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: config(),
 		});
-		expect(plain(rows[0] ?? "")).toContain("▎ é\u0301dit");
+		expect(plain(rows[0] ?? "")).toContain("▍ é\u0301dit");
 		expect(visibleWidth(rows[0] ?? "")).toBe(12);
 		expect(rows[0]).toContain("\x1b[0m\x1b[48;5;234m");
 	});
@@ -183,7 +183,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(themeCalls),
 			config: config(),
 		});
-		expect(themeCalls).toContainEqual({ color: "syntaxNumber", text: "▎" });
+		expect(themeCalls).toContainEqual({ color: "syntaxNumber", text: "▍" });
 
 		const terminal = config();
 		terminal.components.editor.colorSource = "terminal";
@@ -193,7 +193,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: terminal,
 		});
-		expect(terminalRow).toContain("\x1b[38;5;215m▎\x1b[0m");
+		expect(terminalRow).toContain("\x1b[38;5;215m▍\x1b[0m");
 
 		const overrideCalls: Array<{ color: string; text: string }> = [];
 		const independent = config({ editorRail: "success", editorAccent: "error" });
@@ -206,8 +206,8 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(overrideCalls),
 			config: independent,
 		});
-		expect(overrideCalls).toContainEqual({ color: "success", text: "▎" });
-		expect(overrideCalls).not.toContainEqual({ color: "error", text: "▎" });
+		expect(overrideCalls).toContainEqual({ color: "success", text: "▍" });
+		expect(overrideCalls).not.toContainEqual({ color: "error", text: "▍" });
 	});
 
 	it("removes only owned backgrounds in transparent mode", () => {
@@ -221,7 +221,7 @@ describe("accent rail editor frame", () => {
 			uiTheme: theme(),
 			config: current,
 		});
-		expect(rows.map(plain)).toEqual(["▎ draft         ", "  warning       "]);
+		expect(rows.map(plain)).toEqual(["▍ draft         ", "  warning       "]);
 		expect(rows[0]).not.toContain("\x1b[48;5;234m");
 		expect(rows[1]).not.toContain("\x1b[48;5;234m");
 		expect(rows[1]).toContain("\x1b[48;5;52m");
@@ -237,8 +237,8 @@ describe("accent rail editor frame", () => {
 				uiTheme: theme(),
 				config: current,
 			}).map(plain);
-		expect(render()).toEqual(["▎ ↑ 2 more      ", "▎ draft         ", "▎ ↓ 3 more      "]);
+		expect(render()).toEqual(["▍ ↑ 2 more      ", "▍ draft         ", "▍ ↓ 3 more      "]);
 		current.components.editor.viewportIndicators = false;
-		expect(render()).toEqual(["▎ draft         "]);
+		expect(render()).toEqual(["▍ draft         "]);
 	});
 });

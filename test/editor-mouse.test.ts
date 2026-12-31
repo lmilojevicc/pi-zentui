@@ -28,7 +28,24 @@ const editorTheme = {
 const tui = { requestRender() {}, terminal: { rows: 40, cols: 80 } };
 const keys = { matches: () => false };
 const meta = () => ({ modelLabel: "model", providerLabel: "provider" });
-const styles: EditorStyle[] = ["opencode", "opencode-copy-friendly", "accent-rail", "minimalist"];
+const styles: EditorStyle[] = [
+	"opencode-filled",
+	"slab",
+	"flex",
+	"chips",
+	"opencode",
+	"opencode-copy-friendly",
+	"accent-rail",
+	"double-rail",
+	"minimalist",
+];
+/** Columns each style takes from the native editor. */
+const chromeWidth = (style: EditorStyle) =>
+	style === "opencode-filled"
+		? 5
+		: ["minimalist", "slab", "flex", "chips", "double-rail"].includes(style)
+			? 4
+			: 2;
 function config(style: EditorStyle) {
 	const value = structuredClone(defaultConfig);
 	value.components.editor.style = style;
@@ -221,7 +238,7 @@ describe("editor mouse capability and delegation", () => {
 				...input,
 				x: 2,
 				y: 1,
-				width: style === "minimalist" ? 36 : style === "opencode-copy-friendly" ? 40 : 38,
+				width: 40 - chromeWidth(style),
 				height: 4,
 			});
 			expect(mouse(editor, event(x + 3, y, 40, rows.length, "drag"))).toBe(result);
@@ -269,7 +286,7 @@ describe("editor mouse capability and delegation", () => {
 			meta,
 			() => "off",
 		);
-		const chrome = style === "minimalist" ? 4 : style === "opencode-copy-friendly" ? 0 : 2;
+		const chrome = chromeWidth(style);
 		for (const nativeWidth of [12, 14]) {
 			const width = nativeWidth + chrome;
 			expect(editor.render(width)).toEqual(base.render(nativeWidth));
@@ -446,6 +463,10 @@ describe.skipIf(!nativeMouse)("actual native mouse-capable editor", () => {
 				expect(editor.getText()).toBe("/item1");
 				if (style.startsWith("opencode")) {
 					expect(rows.join("\n")).not.toContain("(1/8)");
+					if (style === "opencode-filled") {
+						expect(second.y).toBeLessThan(cell(rows, "provider").y);
+						return;
+					}
 					const help = cell(rows, "Navigate");
 					expect(mouse(editor, event(help.x, help.y, 40, rows.length))).toBeUndefined();
 				}
@@ -483,7 +504,7 @@ describe.skipIf(!nativeMouse)("actual native mouse-capable editor", () => {
 					else expect(joined).not.toContain("→ /item");
 					if (style.startsWith("opencode")) {
 						expect(joined).not.toContain("(1/8)");
-						expect(joined).toContain("Navigate");
+						if (style !== "opencode-filled") expect(joined).toContain("Navigate");
 					}
 				},
 			);

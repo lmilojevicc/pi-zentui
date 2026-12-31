@@ -94,7 +94,7 @@ describe("owner-only component persistence", () => {
 	});
 
 	it("saves quota consent without enabling consumers or rewriting custom formats", () => {
-		const metadataFormat = "$model  $provider(  $thinking)";
+		const metadataFormat = "$model  $provider";
 		const initial = {
 			components: {
 				editor: { enabled: false, styles: { opencode: { metadataFormat } } },

@@ -1,9 +1,24 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { MinimalistEditorStylePatch, ZentuiConfig } from "./config.ts";
+import type {
+	EditorFormatsPatch,
+	MinimalistEditorStylePatch,
+	PanelEditorStyle,
+	PanelEditorStylePatch,
+	PolishedEditorStylePatch,
+	ZentuiConfig,
+} from "./config.ts";
+import {
+	editorPositionSlots,
+	inheritedEditorFormat,
+	panelEditorStyle,
+	positionedEditorStyle,
+	savedEditorFormats,
+} from "./editor-templates.ts";
 import { prepareEditorTextForCustomUi } from "./editor-transfer.ts";
 import {
 	effectiveMinimalistFormats,
 	MINIMALIST_FORMAT_SLOTS,
+	type MinimalistFormatSlot,
 	normalizeMinimalistVariables,
 } from "./minimalist-template.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
@@ -12,11 +27,61 @@ type MinimalistSettingsDeps = {
 	sessionLifecycle: SessionLifecycle;
 	getConfig(): ZentuiConfig;
 	setMinimalist(patch: MinimalistEditorStylePatch, ctx: ExtensionContext): void;
+	setPolished(patch: PolishedEditorStylePatch, ctx: ExtensionContext): void;
+	setPanelEditor(
+		style: PanelEditorStyle,
+		patch: PanelEditorStylePatch,
+		ctx: ExtensionContext,
+	): void;
 	requestRender(): void;
 };
 
+type EditorTemplates = {
+	name: string;
+	slots: readonly MinimalistFormatSlot[];
+	saved(slot: MinimalistFormatSlot): string | undefined;
+	inherited(slot: MinimalistFormatSlot): string;
+	save(formats: NonNullable<EditorFormatsPatch["formats"]>): void;
+};
+
+const PANEL_NAMES: Record<PanelEditorStyle, string> = {
+	"opencode-filled": "OpenCode",
+	slab: "Slab",
+	flex: "Flex",
+	chips: "Chips",
+};
+
+/** The selected style's positions, or nothing for a style without metadata. */
+function selectedTemplates(
+	ctx: ExtensionContext,
+	deps: MinimalistSettingsDeps,
+): EditorTemplates | undefined {
+	const config = deps.getConfig();
+	const { style, styles } = config.components.editor;
+	if (style === "minimalist") {
+		return {
+			name: "Minimalist",
+			slots: MINIMALIST_FORMAT_SLOTS,
+			saved: (slot) => styles.minimalist.formats?.[slot],
+			inherited: (slot) => effectiveMinimalistFormats(styles.minimalist)[slot],
+			save: (formats) => deps.setMinimalist({ formats }, ctx),
+		};
+	}
+	const positioned = positionedEditorStyle(style);
+	if (!positioned) return undefined;
+	const panel = panelEditorStyle(style);
+	return {
+		name: panel ? PANEL_NAMES[panel] : "OpenCode Outline",
+		slots: editorPositionSlots(positioned),
+		saved: (slot) => savedEditorFormats(config, positioned)[slot],
+		inherited: (slot) => inheritedEditorFormat(config, positioned, slot),
+		save: (formats) =>
+			panel ? deps.setPanelEditor(panel, { formats }, ctx) : deps.setPolished({ formats }, ctx),
+	};
+}
+
 /** Editing and reset remain sparse, owner-local transactions; cancellation never saves. */
-export async function editMinimalistTemplates(
+export async function editEditorTemplates(
 	ctx: ExtensionContext,
 	deps: MinimalistSettingsDeps,
 ): Promise<void> {
@@ -25,15 +90,16 @@ export async function editMinimalistTemplates(
 	if (!current()) return;
 	try {
 		while (current()) {
+			const templates = selectedTemplates(ctx, deps);
+			if (!templates) return;
 			prepareEditorTextForCustomUi(ctx.ui);
-			const selected = await ctx.ui.select("Minimalist metadata templates", [
-				...MINIMALIST_FORMAT_SLOTS,
+			const selected = await ctx.ui.select(`${templates.name} metadata templates`, [
+				...templates.slots,
 			]);
 			if (!current() || selected === undefined) return;
-			const slot = MINIMALIST_FORMAT_SLOTS.find((value) => value === selected);
+			const slot = templates.slots.find((value) => value === selected);
 			if (!slot) return;
-			const style = deps.getConfig().components.editor.styles.minimalist;
-			const local = style.formats?.[slot];
+			const local = templates.saved(slot);
 			prepareEditorTextForCustomUi(ctx.ui);
 			const action = await ctx.ui.select(
 				`${slot}: ${local === undefined ? "inherit" : local === "" ? "hidden" : local}`,
@@ -41,23 +107,22 @@ export async function editMinimalistTemplates(
 			);
 			if (!current() || action === undefined) return;
 			if (action === "Reset / inherit") {
-				deps.setMinimalist({ formats: { [slot]: null } }, ctx);
+				templates.save({ [slot]: null });
 			} else if (action === "Edit template") {
 				prepareEditorTextForCustomUi(ctx.ui);
 				const value = await ctx.ui.editor(
 					`${slot} — template; empty = hidden, Esc = cancel`,
-					local ?? effectiveMinimalistFormats(style)[slot],
+					local ?? templates.inherited(slot),
 				);
 				if (!current()) return;
 				if (value === undefined) continue;
-				deps.setMinimalist({ formats: { [slot]: value } }, ctx);
+				templates.save({ [slot]: value });
 			} else return;
 			deps.requestRender();
-			ctx.ui.notify(`Minimalist ${slot} saved`, "info");
+			ctx.ui.notify(`${templates.name} ${slot} saved`, "info");
 		}
 	} catch (error) {
-		if (current())
-			ctx.ui.notify(`Could not update Minimalist templates: ${String(error)}`, "error");
+		if (current()) ctx.ui.notify(`Could not update metadata templates: ${String(error)}`, "error");
 	}
 }
 

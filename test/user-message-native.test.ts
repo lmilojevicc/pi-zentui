@@ -1,5 +1,10 @@
 import { stripVTControlCharacters } from "node:util";
-import { getMarkdownTheme, initTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
+import {
+	getMarkdownTheme,
+	initTheme,
+	type Theme,
+	UserMessageComponent,
+} from "@earendil-works/pi-coding-agent";
 import {
 	Box,
 	getCapabilities,
@@ -9,7 +14,11 @@ import {
 	visibleWidth,
 } from "@earendil-works/pi-tui";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { defaultConfig } from "../extensions/zentui/config";
+import {
+	defaultConfig,
+	USER_MESSAGE_STYLES,
+	type UserMessageStyle,
+} from "../extensions/zentui/config";
 import { installUserMessageStyle } from "../extensions/zentui/user-message";
 
 // Pi themes bake capabilities during initialization; native ESM dependencies can
@@ -58,15 +67,16 @@ function message(text: string, transformers: Transform[] = [], markdownTheme = g
 		transformers,
 	]) as UserMessageComponent;
 }
-function install(style: "framed" | "framed-copy-friendly" | "compact" | "labeled") {
+function install(style: UserMessageStyle, theme?: Theme) {
 	const config = structuredClone(defaultConfig);
 	config.components.userMessages.style = style;
 	cleanups.push(
 		installUserMessageStyle(
-			() => undefined,
+			() => theme,
 			() => config,
 		),
 	);
+	return config;
 }
 function nativeMarkdownChild(result: UserMessageComponent): Markdown {
 	const child = result.children[0];
@@ -100,19 +110,27 @@ describe("native user-message adapter", () => {
 		expect(output).toMatch(/\x1b\]8;;https:\/\/markdown\.example(?:\x07|\x1b\\)/);
 		expect(output).toMatch(/\x1b\[38;2;[0-9;]+m/);
 	});
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
-		"preserves lists and literal escapes in %s",
-		(style) => {
-			const source = "7. seven\n3. three\n\n\\*star\\* and \\backslash";
-			const native = plain(message(source).render(80));
-			install(style);
-			const rendered = plain(message(source).render(80));
-			for (const text of ["7. seven", "3. three", "\\*star\\*", "\\backslash"]) {
-				if (supportsNativeOptions) expect(native).toContain(text);
-				expect(rendered).toContain(text);
-			}
-		},
-	);
+	it("draws a Slab message again when its padding changes", () => {
+		const config = install("slab", {
+			fg: (_: string, text: string) => text,
+			bg: (_: string, text: string) => `\x1b[44m${text}\x1b[49m`,
+			getBgAnsi: () => "\x1b[44m",
+		} as unknown as Theme);
+		const shown = message("fix it");
+		expect(plain(shown.render(40))).toContain("▄");
+		config.components.userMessages.styles.slab.padded = true;
+		expect(plain(shown.render(40))).not.toMatch(/[▄▀]/);
+	});
+	it.each(USER_MESSAGE_STYLES)("preserves lists and literal escapes in %s", (style) => {
+		const source = "7. seven\n3. three\n\n\\*star\\* and \\backslash";
+		const native = plain(message(source).render(80));
+		install(style);
+		const rendered = plain(message(source).render(80));
+		for (const text of ["7. seven", "3. three", "\\*star\\*", "\\backslash"]) {
+			if (supportsNativeOptions) expect(native).toContain(text);
+			expect(rendered).toContain(text);
+		}
+	});
 
 	it.skipIf(!supportsNativeTransform)(
 		"delegates the registered transform chain, error continuation, and exact content width",
