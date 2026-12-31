@@ -1231,6 +1231,7 @@ describe.each([false, true])("Pi's own status messages (wrapped editor: %s)", (w
 		pi.streaming = true;
 		pi.show("working");
 		await emit(handlers, "agent_start", h.ctx);
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
 		return { handlers, h, pi };
 	}
 
@@ -1252,23 +1253,56 @@ describe.each([false, true])("Pi's own status messages (wrapped editor: %s)", (w
 		},
 	);
 
-	it.each(["retry", "compaction"] as const)(
-		"does not replace a %s message that started during the dialog",
-		async (kind) => {
+	it.each(
+		(["retry", "compaction"] as const).flatMap((kind) =>
+			(["before", "after"] as const).map((opened) => [kind, opened] as const),
+		),
+	)(
+		"keeps a %s message when a dialog opened %s the turn's end closes, then moves the next working message back",
+		async (kind, opened) => {
 			runtime.enabled = false;
 			const { handlers, h, pi } = await run("opencode");
-			await pi.focus(false);
+			if (opened === "before") await pi.focus(false);
+			await emit(handlers, "turn_end", h.ctx);
 			if (kind === "retry") await emit(handlers, "agent_end", h.ctx, { messages: [] });
-			else await emit(handlers, "session_before_compact", h.ctx);
+			// Pi still shows its working message while the handlers run.
+			if (opened === "after") await pi.focus(false);
+			expect(pi.row).toBe("Pi is working");
+			// Pi shows compaction before it asks extensions, so Zentui may not know about it yet.
 			pi.show(kind);
 			const label = pi.row;
 			expect(label).toMatch(/Retrying|Compacting/);
 			await pi.focus(true);
 			expect(pi.row).toBe(label);
 			expect(h.render().join("\n")).not.toContain("Pi is working");
+
+			pi.clear(kind);
+			expect(h.render().join("\n")).not.toContain("Pi is working");
+			if (kind === "retry") await emit(handlers, "agent_start", h.ctx);
+			await emit(handlers, "turn_start", h.ctx, { turnIndex: 1, timestamp: Date.now() });
+			if (kind === "retry") pi.show("working");
+			expect(h.render()[0]).toContain("Pi is working");
+			expect(pi.row).toBeUndefined();
 			await emit(handlers, "session_shutdown", h.ctx);
 		},
 	);
+
+	it("moves the working message of a run that started behind a dialog into the border", async () => {
+		runtime.enabled = false;
+		const { handlers, h, pi } = await run("opencode");
+		await pi.focus(false);
+		await emit(handlers, "turn_end", h.ctx);
+		await emit(handlers, "agent_end", h.ctx, { messages: [] });
+		pi.show("retry");
+		await emit(handlers, "agent_start", h.ctx);
+		await emit(handlers, "turn_start", h.ctx, { turnIndex: 0, timestamp: Date.now() });
+		pi.show("working");
+		expect(pi.row).toBe("Pi is working");
+		await pi.focus(true);
+		expect(pi.row).toBeUndefined();
+		expect(h.render()[0]).toContain("Pi is working");
+		await emit(handlers, "session_shutdown", h.ctx);
+	});
 
 	it.each(["session_compact", "session_compact_failed"])(
 		"gives the border to a compaction during a run and back to the Working line on %s",
