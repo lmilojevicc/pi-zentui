@@ -8,6 +8,11 @@ import type { ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
 import {
+	ADAPTIVE_TERMINAL_THINKING_FALLBACK,
+	editorBorderPainter,
+	editorThinkingStyle,
+} from "./editor-thinking.ts";
+import {
 	bashModeLabel,
 	buildContextGauge,
 	buildSessionTokenLabel,
@@ -30,7 +35,6 @@ export { formatElapsedDuration } from "./format.ts";
 
 import {
 	EDITOR_ACCENT_FALLBACK,
-	EDITOR_BORDER_FALLBACK,
 	renderStyleForSource,
 	renderStyleForSourceOrFallback,
 	safeThemeFg,
@@ -40,14 +44,9 @@ const MINIMALIST_MODEL_FALLBACK = {
 	theme: "syntaxKeyword",
 	terminal: "bold purple",
 };
-const MINIMALIST_THINKING_FALLBACK = { theme: "warning", terminal: "bold yellow" };
-const MINIMALIST_ADAPTIVE_TERMINAL_THINKING_FALLBACKS: Record<string, string> = {
-	minimal: "bright-black",
-	low: "blue",
-	medium: "cyan",
-	high: "yellow",
-	xhigh: "red",
-	max: "bright-red",
+const MINIMALIST_THINKING_FALLBACK = {
+	theme: "warning",
+	terminal: ADAPTIVE_TERMINAL_THINKING_FALLBACK,
 };
 const MINIMALIST_BRANCH_FALLBACK = { theme: "bold syntaxKeyword", terminal: "bold blue" };
 
@@ -130,44 +129,6 @@ export function renderFramedAutocompleteRows({
 
 function joinStyled(parts: string[], separator: string): string {
 	return parts.filter(Boolean).join(separator);
-}
-
-function thinkingStyle(config: ZentuiConfig, level: string): string | undefined {
-	switch (level.toLowerCase()) {
-		case "minimal":
-			return (
-				componentColor(config, "editor", "thinkingMinimal") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "low":
-			return (
-				componentColor(config, "editor", "thinkingLow") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "medium":
-			return (
-				componentColor(config, "editor", "thinkingMedium") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "high":
-			return (
-				componentColor(config, "editor", "thinkingHigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "xhigh":
-			return (
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		case "max":
-			return (
-				componentColor(config, "editor", "thinkingMax") ??
-				componentColor(config, "editor", "thinkingXhigh") ??
-				componentColor(config, "editor", "thinking")
-			);
-		default:
-			return componentColor(config, "editor", "thinking");
-	}
 }
 
 function renderTopLeft(
@@ -649,41 +610,16 @@ export function renderMinimalistFrame({
 	const contentWidth = Math.max(0, width - 4);
 	const source = config.components.editor.colorSource;
 	const adaptive = config.components.editor.borderColorMode === "adaptive";
-	const thinking = sanitizeEditorMetadataText(metadata.thinkingLevel ?? "");
-	const activeThinking = thinking && thinking.toLowerCase() !== "off" ? thinking : "";
-	const renderStaticBorder = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			source,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	const terminalAdaptiveThinkingStyle = activeThinking
-		? (thinkingStyle(config, activeThinking) ??
-			MINIMALIST_ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
-			MINIMALIST_THINKING_FALLBACK.terminal)
-		: undefined;
-	const renderBorder = (text: string) => {
-		if (!adaptive) return renderStaticBorder(text);
-		if (source === "terminal") {
-			return terminalAdaptiveThinkingStyle
-				? renderStyleForSource(uiTheme, source, terminalAdaptiveThinkingStyle, text)
-				: renderStaticBorder(text);
-		}
-		if (!borderColor) return renderStaticBorder(text);
-		try {
-			const rendered = borderColor(text);
-			return typeof rendered === "string" ? rendered : renderStaticBorder(text);
-		} catch {
-			return renderStaticBorder(text);
-		}
-	};
+	const renderBorder = editorBorderPainter(config, uiTheme, {
+		borderColor,
+		thinkingLevel: metadata.thinkingLevel,
+		shellMode: Boolean(bashModeLabel(inputText)),
+	});
 	const renderStaticThinking = (text: string) =>
 		renderStyleForSourceOrFallback(
 			uiTheme,
 			source,
-			thinkingStyle(config, text),
+			editorThinkingStyle(config, text),
 			MINIMALIST_THINKING_FALLBACK,
 			text,
 		);
