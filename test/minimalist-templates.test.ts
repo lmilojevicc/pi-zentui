@@ -63,9 +63,9 @@ describe("Minimalist six-slot templates", () => {
 		expect(rows).toHaveLength(3);
 		const border = slot.startsWith("top") ? rows[0] : rows[2];
 		expect(border).toContain("<READY>");
-		expect(rows[1]).toMatch(/^│ draft\s+│$/);
-		if (slot.endsWith("Left")) expect(border).toMatch(/^[╭╰]─ <READY>/);
-		if (slot.endsWith("Right")) expect(border).toMatch(/<READY> ─[╮╯]$/);
+		expect(rows[1]).toMatch(/^ draft\s+$/);
+		if (slot.endsWith("Left")) expect(border).toMatch(/^─ <READY>/);
+		if (slot.endsWith("Right")) expect(border).toMatch(/<READY> ─$/);
 		if (slot.endsWith("Middle")) expect(border.indexOf("<READY>")).toBe(Math.floor((100 - 7) / 2));
 	});
 
@@ -81,7 +81,7 @@ describe("Minimalist six-slot templates", () => {
 		)[0];
 		expect(clamped).toContain("CENTER");
 		expect(clamped.indexOf("CENTER")).toBeGreaterThan(28);
-		const narrow = render(center, {}, 20)[0];
+		const narrow = render(center, {}, 18)[0];
 		expect(narrow).not.toContain("CENTER");
 		expect(narrow).toContain("LEFT");
 		expect(narrow).toContain(" R ");
@@ -433,7 +433,7 @@ describe("Minimalist conditional joins", () => {
 				["", "", ""],
 			]) {
 				const rows = render(style, { sessionName, branch });
-				if (expected) expect(plain(rows[2])).toMatch(new RegExp(`^╰─ ${expected} ─+╯$`));
+				if (expected) expect(plain(rows[2])).toMatch(new RegExp(`^─ ${expected} ─+$`));
 				else expect(rows).toEqual(render({ ...style, formats: { ...emptySlots } }));
 			}
 			expect(render(style, { sessionName: "Session", branch: "branch", dirty: true })[2]).toContain(

@@ -241,31 +241,36 @@ function renderCompact(input: UserMessageStyleRenderInput): string[] {
 }
 
 function renderLabeled(input: UserMessageStyleRenderInput): string[] {
-	const { width, theme, config } = input;
+	const { width, theme, config, time = "" } = input;
 	if (width <= 0) return [""];
 	if (width <= 2) return renderBare(input);
 
-	const horizontalPadding = width >= 5 ? 1 : 0;
-	const contentWidth = Math.max(1, width - 2 - horizontalPadding * 2);
+	const horizontalPadding = width >= 3 ? 1 : 0;
+	const contentWidth = Math.max(1, width - horizontalPadding * 2);
 	const body = renderMarkdown(input, contentWidth);
-	const line = (cells: number) => "─".repeat(Math.max(0, cells));
-	const time = lineTime(input, width - 10);
-	const topEnd = time
-		? `${border(theme, config, line(width - 10 - visibleWidth(time)))}${dim(theme, time)}${border(theme, config, "─╮")}`
-		: border(theme, config, `${line(width - 9)}╮`);
-	const top =
-		width >= 9
-			? `${border(theme, config, "╭─")}${accent(theme, config, " User ")}${topEnd}`
-			: border(theme, config, `╭${"─".repeat(Math.max(0, width - 2))}╮`);
+	const labelText = " User Prompt ";
+	const label = accent(theme, config, labelText);
+	let top: string;
+	if (width >= visibleWidth(labelText) + 2) {
+		const left = `${border(theme, config, "─")}${label}`;
+		const remaining = Math.max(0, width - 1 - visibleWidth(labelText));
+		const timeWidth = time ? visibleWidth(time) + 3 : 0;
+		if (time && remaining >= timeWidth + 1) {
+			const fillWidth = Math.max(0, remaining - timeWidth);
+			top = `${left}${border(theme, config, "─".repeat(fillWidth))}${dim(
+				theme,
+				` ${time} `,
+			)}${border(theme, config, "─")}`;
+		} else {
+			top = `${left}${border(theme, config, "─".repeat(remaining))}`;
+		}
+	} else {
+		top = border(theme, config, "─".repeat(width));
+	}
 	const padding = " ".repeat(horizontalPadding);
-	const side = (line: string) =>
-		`${border(theme, config, "│")}${padding}${fillLine(line, contentWidth)}${padding}${border(
-			theme,
-			config,
-			"│",
-		)}`;
-	const bottom = border(theme, config, `╰${"─".repeat(Math.max(0, width - 2))}╯`);
-	return [top, ...body.map(side), bottom];
+	const row = (line: string) => `${padding}${fillLine(line, contentWidth)}${padding}`;
+	const bottom = border(theme, config, "─".repeat(width));
+	return [top, ...body.map(row), bottom];
 }
 
 /** One panel that starts and ends between two text rows, or with an empty one. */
@@ -421,7 +426,7 @@ export function userMessageStyleCacheKey(config: ZentuiConfig): string {
 				messages.colorSource,
 				componentColor(config, "userMessages", "accent") ?? "<inherit>",
 				componentColor(config, "userMessages", "border") ?? "<inherit>",
-				"User:v1",
+				"UserPrompt:v1",
 			].join("\0");
 	}
 }

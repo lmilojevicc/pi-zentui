@@ -43,7 +43,7 @@ const styles: EditorStyle[] = [
 const chromeWidth = (style: EditorStyle) =>
 	style === "opencode-filled"
 		? 5
-		: ["minimalist", "slab", "flex", "chips", "double-rail"].includes(style)
+		: ["slab", "flex", "chips", "double-rail"].includes(style)
 			? 4
 			: 2;
 function config(style: EditorStyle) {
@@ -320,7 +320,7 @@ describe("editor mouse capability and delegation", () => {
 		);
 		editor.render(40);
 		mouse(editor, event(3, 0, 40, 1));
-		expect(handleMouse.mock.calls[0]?.[0]).toMatchObject({ x: 3, y: 0, width: 36, height: 1 });
+		expect(handleMouse.mock.calls[0]?.[0]).toMatchObject({ x: 3, y: 0, width: 38, height: 1 });
 		editor.render(2);
 		mouse(editor, event(1, 0, 2, 1));
 		expect(handleMouse.mock.calls[1]?.[0]).toMatchObject({ x: 1, y: 0, width: 2, height: 1 });
@@ -500,7 +500,7 @@ describe.skipIf(!nativeMouse)("actual native mouse-capable editor", () => {
 					await vi.waitFor(() => expect(base.isShowingAutocomplete()).toBe(true));
 					const joined = editor.render(40).map(stripVTControlCharacters).join("\n");
 					expect(joined).toContain("/item0");
-					if (style === "minimalist") expect(joined).toContain("├");
+					if (style === "minimalist") expect(joined).toContain("─".repeat(40));
 					else expect(joined).not.toContain("→ /item");
 					if (style.startsWith("opencode")) {
 						expect(joined).not.toContain("(1/8)");

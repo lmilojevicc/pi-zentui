@@ -164,17 +164,17 @@ describe("native user-message adapter", () => {
 			const styled = message("TOKEN", transformers);
 			expect(plain(styled.render(40))).toContain("FINAL");
 			expect(calls).toEqual([
-				["TOKEN", 36],
-				["FIRST", 36],
-				["FIRST", 36],
+				["TOKEN", 38],
+				["FIRST", 38],
+				["FIRST", 38],
 			]);
 			styled.render(40);
 			expect(calls).toHaveLength(3);
 			styled.render(20);
 			expect(calls.slice(3)).toEqual([
-				["TOKEN", 16],
-				["FIRST", 16],
-				["FIRST", 16],
+				["TOKEN", 18],
+				["FIRST", 18],
+				["FIRST", 18],
 			]);
 		},
 	);

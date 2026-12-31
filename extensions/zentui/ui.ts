@@ -867,8 +867,17 @@ function renderMinimalistFrameFromBase({
 	});
 	if (frame.nativeStatusLine !== undefined) lines.unshift(frame.nativeStatusLine);
 	rememberNormalizedMouseLayout(lines, baseRendered, frame, {
-		body: editorMouseCells(editorLines.length, 2, 1),
-		completion: editorMouseCells(autocompleteLines.length, 2 + paddingX, editorLines.length + 2),
+		body: editorMouseCells(editorLines.length, 1, 1),
+		completion: editorMouseCells(autocompleteLines.length, 1 + paddingX, editorLines.length + 2),
+	});
+	POLISHED_FRAME_SPLITS.set(lines, {
+		rows: Object.freeze([...lines]),
+		split: {
+			editorLines,
+			trailingLines: autocompleteLines,
+			viewport,
+			nativeStatusLine: frame.nativeStatusLine,
+		},
 	});
 	return { lines, decorated: true };
 }
@@ -1227,7 +1236,7 @@ export class PolishedEditor extends CustomEditor {
 			try {
 				captured = renderWithAutocompleteCapture(
 					this as unknown as AutocompleteEditorInternals,
-					() => this.renderBase(Math.max(0, width - 4)),
+					() => this.renderBase(Math.max(0, width - 2)),
 				);
 			} catch {
 				this.reportMinimalistDecoration(false);
@@ -1236,7 +1245,7 @@ export class PolishedEditor extends CustomEditor {
 			try {
 				const result = renderMinimalistFrameFromBase({
 					width,
-					baseWidth: Math.max(0, width - 4),
+					baseWidth: Math.max(0, width - 2),
 					baseRendered: captured.value,
 					autocompleteSource: this as unknown as AutocompleteEditorInternals,
 					autocompleteCapture: captured.capture,
@@ -1554,7 +1563,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 			let captured: { value: readonly string[]; capture?: AutocompleteCapture };
 			try {
 				captured = renderWithAutocompleteCapture(this.base, () =>
-					this.renderBase(Math.max(0, width - 4)),
+					this.renderBase(Math.max(0, width - 2)),
 				);
 			} catch {
 				this.reportMinimalistDecoration(false);
@@ -1570,7 +1579,7 @@ export class WrappedPolishedEditor implements EditorComponent {
 				if (provenance.safe) {
 					const result = renderMinimalistFrameFromBase({
 						width,
-						baseWidth: Math.max(0, width - 4),
+						baseWidth: Math.max(0, width - 2),
 						baseRendered: captured.value,
 						autocompleteSource: this.base,
 						autocompleteCapture: captured.capture,

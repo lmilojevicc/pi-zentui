@@ -81,10 +81,10 @@ describe("pure user-message styles", () => {
 
 	it("renders a fixed User label and no extra body padding", () => {
 		expect(render("labeled", "Hello\nContinued", 20)).toEqual([
-			"╭─ User ───────────╮",
-			"│ Hello            │",
-			"│ Continued        │",
-			"╰──────────────────╯",
+			"─ User Prompt ──────",
+			" Hello              ",
+			" Continued          ",
+			"────────────────────",
 		]);
 	});
 
@@ -107,18 +107,19 @@ describe("pure user-message styles", () => {
 		for (const width of [3, 4, 5, 6, 7, 8]) {
 			const lines = render("labeled", "abc", width);
 			const body = lines.slice(1, -1);
-			expect(lines[0]).toMatch(/^╭─*╮$/);
-			expect(lines.at(-1)).toMatch(/^╰─*╯$/);
+			expect(lines[0]).toMatch(/^─+$/);
+			expect(lines.at(-1)).toMatch(/^─+$/);
 			expect(lines.join("\n")).not.toContain("User");
 			expect(lines.every((line) => visibleWidth(line) === width)).toBe(true);
-			expect(body.every((line) => line.startsWith("│") && line.endsWith("│"))).toBe(true);
+			expect(body.every((line) => line.startsWith(" ") && line.endsWith(" "))).toBe(true);
 			expect(body.map((line) => line.slice(1, -1).trim()).join("")).toContain("abc");
 		}
 		for (const width of [1, 2]) {
 			const joined = render("labeled", "abc", width).join("\n");
-			expect(joined).not.toMatch(/[╭╮╰╯│]/);
+			expect(joined).not.toMatch(/[╭╮╰╯│─]/);
 		}
-		expect(render("labeled", "abc", 9)[0]).toBe("╭─ User ╮");
+		expect(render("labeled", "abc", 9)[0]).toBe("─".repeat(9));
+		expect(render("labeled", "abc", 15)[0]).toContain("User Prompt");
 	});
 
 	it("returns a marker-safe row at non-positive widths and clamps ANSI/wide Unicode", () => {

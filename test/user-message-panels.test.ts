@@ -187,11 +187,11 @@ describe("time on every message style", () => {
 		const line = `${"─".repeat(32)} 14:32 ─`;
 		expect(rows("framed", 40)[0]).toBe(line);
 		expect(rows("framed-copy-friendly", 40)[0]).toBe(line);
-		expect(rows("labeled", 40)[0]).toBe(`╭─ User ${"─".repeat(23)} 14:32 ─╮`);
+		expect(rows("labeled", 40)[0]).toBe(`─ User Prompt ${"─".repeat(18)} 14:32 ─`);
 		expect(rows("framed", 11)[0]).toBe("─── 14:32 ─");
 		expect(rows("framed", 10)[0]).toBe("─".repeat(10));
-		expect(rows("labeled", 20)[0]).toBe("╭─ User ─── 14:32 ─╮");
-		expect(rows("labeled", 19)[0]).toBe(`╭─ User ${"─".repeat(10)}╮`);
+		expect(rows("labeled", 20)[0]).toBe(`─ User Prompt ${"─".repeat(6)}`);
+		expect(rows("labeled", 19)[0]).toBe(`─ User Prompt ${"─".repeat(5)}`);
 	});
 
 	it.each(["opencode-filled", "slab", "compact"] as const)(

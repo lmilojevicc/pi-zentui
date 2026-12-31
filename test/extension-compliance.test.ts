@@ -1449,7 +1449,7 @@ describe("Pi docs compliance", () => {
 			{ borderColor: (text: string) => text, selectList: {} } as never,
 			{} as never,
 		);
-		expect(stripTestTags(editor.render(80)[0] ?? "")).toMatch(/^╭/);
+		expect(stripTestTags(editor.render(80)[0] ?? "")).toMatch(/^─/);
 		await emit(handlers, "session_shutdown", ctx);
 	});
 
@@ -2228,7 +2228,7 @@ describe("Pi docs compliance", () => {
 		if (editorStyle === "opencode") expect(editorRendered).toContain("│");
 		else if (editorStyle === "opencode-copy-friendly") expect(editorRendered).not.toContain("│");
 		else if (editorStyle === "accent-rail") expect(editorRendered).toContain("▍ draft");
-		else expect(editorRendered).toContain("╭");
+		else expect(editorRendered).toMatch(/^─+/);
 		const plainMessage = stripPromptMarks(messageRendered);
 		if (messageStyle === "framed") expect(plainMessage).toContain("────");
 		else if (messageStyle === "framed-copy-friendly") {
@@ -3296,7 +3296,7 @@ describe("Pi docs compliance", () => {
 		expect(footer?.render(80).length).toBeGreaterThan(0);
 
 		const namedFrame = editor.render(80)[0];
-		expect(namedFrame).toMatch(/^╭.*╮$/);
+		expect(namedFrame).toMatch(/^─.*─$/);
 		expect(namedFrame).toContain("release prep");
 		expect(footer?.render(80).length).toBeGreaterThan(0);
 		const rendersBeforeRename = tui.requestRender.mock.calls.length;
@@ -3308,9 +3308,9 @@ describe("Pi docs compliance", () => {
 		expect(tui.requestRender).toHaveBeenCalledTimes(rendersBeforeRename + 1);
 		expect(editor.render(80)[0]).toContain("ship it");
 		expect(editor.render(80)[0]).not.toContain("release prep");
-		expect(editor.render(4)[0]).not.toContain("╭");
+		expect(editor.render(4)[0]).not.toContain("─".repeat(80));
 		expect(footer?.render(80).length).toBeGreaterThan(0);
-		expect(editor.render(80)[0]).toMatch(/^╭.*╮$/);
+		expect(editor.render(80)[0]).toMatch(/^─.*─$/);
 		expect(footer?.render(80).length).toBeGreaterThan(0);
 
 		const nativeEditorPrototype = Object.getPrototypeOf(PolishedEditor.prototype) as {
@@ -3326,7 +3326,7 @@ describe("Pi docs compliance", () => {
 			nativeRender.mockRestore();
 		}
 
-		expect(editor.render(80)[0]).toMatch(/^╭.*╮$/);
+		expect(editor.render(80)[0]).toMatch(/^─.*─$/);
 		expect(footer?.render(80).length).toBeGreaterThan(0);
 		const clearIntervalSpy = vi.spyOn(globalThis, "clearInterval");
 		await emit(handlers, "agent_start", ctx);
@@ -3443,7 +3443,7 @@ describe("Pi docs compliance", () => {
 			getExtensionStatuses: () => new Map<string, string>(),
 		});
 
-		expect(editor.render(80)).toEqual(["third-party-76", "draft", "help"]);
+		expect(editor.render(80)).toEqual(["third-party-78", "draft", "help"]);
 		expect(footer?.render(80).length).toBeGreaterThan(0);
 
 		footer?.dispose?.();
@@ -4998,7 +4998,7 @@ describe("Pi docs compliance", () => {
 				const signature = {
 					opencode: /^│ draft/,
 					"opencode-copy-friendly": /^> draft/,
-					minimalist: /^│ draft.*│$/,
+					minimalist: /^ draft\s+$/,
 					"accent-rail": /^▍ draft/,
 				}[style];
 				expect(body[0]).toMatch(signature);

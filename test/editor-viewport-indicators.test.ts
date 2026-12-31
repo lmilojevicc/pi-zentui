@@ -293,7 +293,7 @@ describe("editor viewport indicators", () => {
 			const lines = wrapped(base, { style }).render(80);
 			expect(lines[0]).toContain("↑ 7 more");
 			expect(lines.at(-1)).toContain("↓ 11 more");
-			if (style === "minimalist") expect(lines[0]).toMatch(/^╭.*╮$/);
+			if (style === "minimalist") expect(lines[0]).toMatch(/^─/);
 			else expect(lines.some((line) => line.includes("model"))).toBe(true);
 			expect(lines.every((line) => visibleWidth(line) <= 80)).toBe(true);
 		},
@@ -1098,8 +1098,8 @@ describe("minimalist editor integration", () => {
 		expect(editor.render(80)[0]).toMatch(/^─+$/);
 		current = withEditorStyle(current, "minimalist");
 		const minimalist = editor.render(80);
-		expect(minimalist[0]).toMatch(/^╭.*╮$/);
-		expect(minimalist.at(-1)).toMatch(/^╰.*╯$/);
+		expect(minimalist[0]).toMatch(/^─/);
+		expect(minimalist.at(-1)).toMatch(/^─/);
 		expect(minimalist.join("\n")).toContain("$0.100 – model");
 	});
 
@@ -1140,15 +1140,15 @@ describe("minimalist editor integration", () => {
 		current = withEditorStyle(current, "opencode");
 		const polishedAgain = editor.render(40);
 
-		expect(rawWidths).toEqual([36, 36, 36, 34, 36]);
+		expect(rawWidths).toEqual([36, 36, 36, 36, 36]);
 		expect(polished.join("\n").match(/provider/g)).toHaveLength(1);
 		expect(lowRail.join("\n").match(/provider/g)).toHaveLength(1);
 		expect(accentRail[0]).toBe("");
 		expect(accentRail[1]).toMatch(/^▍ typed text/);
 		expect(accentRail[2]).toBe("");
 		expect(accentRail.join("\n")).not.toContain("provider");
-		expect(minimalist[0]).toMatch(/^╭.*╮$/);
-		expect(minimalist.at(-1)).toMatch(/^╰.*╯$/);
+		expect(minimalist[0]).toMatch(/^─/);
+		expect(minimalist.at(-1)).toMatch(/^─/);
 		expect(polishedAgain.join("\n").match(/provider/g)).toHaveLength(1);
 		expect(polishedAgain.join("\n")).not.toContain("╭");
 		expect(decoration.mock.calls.map(([active]) => active)).toEqual([
@@ -1177,8 +1177,8 @@ describe("minimalist editor integration", () => {
 		);
 
 		const lines = editor.render(80);
-		expect(lines[0]).toMatch(/^╭─ ↑ 7 more · 5s/);
-		expect(lines.at(-1)).toMatch(/^╰─ ↓ 11 more · main ↑2 ↓1/);
+		expect(lines[0]).toMatch(/^─ ↑ 7 more · 5s/);
+		expect(lines.at(-1)).toMatch(/^─ ↓ 11 more · main ↑2 ↓1/);
 	});
 
 	it("honors the shared viewport indicator toggle in minimalist mode", () => {
@@ -1205,13 +1205,11 @@ describe("minimalist editor integration", () => {
 			() => ({ cwd: "/tmp" }),
 		);
 		const lines = editor.render(40);
-		expect(lines.some((line) => /^├─+┤$/.test(line))).toBe(true);
-		expect(lines.findIndex((line) => line.includes("one"))).toBeGreaterThan(
-			lines.findIndex((line) => line.startsWith("├")),
-		);
-		expect(lines.findIndex((line) => line.includes("one"))).toBeLessThan(lines.length - 1);
+		const oneIndex = lines.findIndex((line) => line.includes("one"));
+		expect(lines.slice(0, oneIndex).some((line) => /^─+$/.test(line))).toBe(true);
+		expect(oneIndex).toBeLessThan(lines.length - 1);
 		expect(lines.at(-1)).toContain("↓ 5 more");
-		expect(lines.at(-1)).toMatch(/^╰.*╯$/);
+		expect(lines.at(-1)).toMatch(/^─/);
 	});
 
 	it("fails open from the reduced same-render rows for unknown third-party output", () => {
@@ -1236,8 +1234,8 @@ describe("minimalist editor integration", () => {
 			() => ({ cwd: "/tmp" }),
 			decoration,
 		);
-		expect(editor.render(40)).toEqual(["header-36", "body", "help-36"]);
-		expect(widths).toEqual([36]);
+		expect(editor.render(40)).toEqual(["header-38", "body", "help-38"]);
+		expect(widths).toEqual([38]);
 		expect(decoration).toHaveBeenLastCalledWith(false);
 	});
 
@@ -1254,14 +1252,14 @@ describe("minimalist editor integration", () => {
 
 		const lines = outer.render(80);
 		const rendered = lines.join("\n");
-		expect(lines[0]).toMatch(/^╭.*╮$/);
-		expect(lines.at(-1)).toMatch(/^╰.*╯$/);
+		expect(lines[0]).toMatch(/^─/);
+		expect(lines.at(-1)).toMatch(/^─/);
 		expect(rendered).toContain("minimal-model");
 		expect(rendered).not.toContain("provider");
 		expect(rendered.match(/minimal-model/g)).toHaveLength(1);
 		expect(rendered.match(/↑ 3 more/g)).toHaveLength(1);
 		expect(rendered.match(/↓ 8 more/g)).toHaveLength(1);
-		expect(lines.some((line) => /^├─+┤$/.test(line))).toBe(true);
+		expect(lines.some((line) => /^─+$/.test(line))).toBe(true);
 		expect(lines.filter((line) => line.includes("one") || line.includes("two"))).toHaveLength(2);
 	});
 
@@ -1311,11 +1309,13 @@ describe("minimalist editor integration", () => {
 
 		const narrow = editor.render(4);
 		expect(narrow[0]).not.toContain("╭");
+		expect(narrow.join("\n")).not.toContain("╰");
+		expect(narrow[1]).toContain("type");
 		expect(narrow.every((line) => visibleWidth(line) <= 4)).toBe(true);
 		const decorated = editor.render(5);
-		expect(decorated[0]).toMatch(/^╭.*╮$/);
+		expect(decorated[0]).toMatch(/^─+$/);
 		expect(decorated.every((line) => visibleWidth(line) <= 5)).toBe(true);
-		expect(widths).toEqual([4, 1]);
+		expect(widths).toEqual([4, 3]);
 		expect(decoration.mock.calls.map(([active]) => active)).toEqual([false, true]);
 	});
 
@@ -1343,7 +1343,8 @@ describe("minimalist editor integration", () => {
 			() => ({ cwd: "/tmp" }),
 		);
 		const lines = editor.render(40);
-		expect(lines[1]).toMatch(/^│\s+│$/);
+		expect(lines[1]).toMatch(/^\s+$/);
+		expect(visibleWidth(lines[1])).toBe(40);
 		expect(lines.join("\n")).toContain(inverseCursor);
 		expect(lines.join("\n")).toContain("second line");
 
@@ -1362,8 +1363,8 @@ describe("minimalist editor integration", () => {
 			() => ({ cwd: "/tmp" }),
 		).render(40);
 		expect(empty).toHaveLength(2);
-		expect(empty[0]).toMatch(/^╭.*╮$/);
-		expect(empty[1]).toMatch(/^╰.*╯$/);
+		expect(empty[0]).toMatch(/^─/);
+		expect(empty[1]).toMatch(/^─/);
 	});
 });
 

@@ -95,17 +95,17 @@ function render(width = 80, inputText = "draft", viewport?: { above?: string; be
 }
 
 describe("minimalist editor frame", () => {
-	it("renders metadata and framed autocomplete", () => {
+	it("renders metadata and lines-only autocomplete", () => {
 		const lines = render();
 		expect(lines[0]).toContain("12s · release prep");
 		expect(lines[0]).toContain("$0.123 – model-x – high – 42%");
-		expect(lines[0]).toMatch(/^╭.*╮$/);
-		expect(lines[1]).toMatch(/^│ draft\s+│$/);
-		expect(lines[2]).toMatch(/^├─+┤$/);
+		expect(lines[0]).toMatch(/^─.*─$/);
+		expect(lines[1]).toMatch(/^ draft\s+$/);
+		expect(lines[2]).toMatch(/^─+$/);
 		expect(lines[3]).toContain("suggestion");
 		expect(lines.at(-1)).toContain("feature/minimalist * ↑2 ↓1");
 		expect(lines.at(-1)).toContain("project");
-		expect(lines.at(-1)).toMatch(/^╰.*╯$/);
+		expect(lines.at(-1)).toMatch(/^─.*─$/);
 	});
 
 	it("shows the latest-prompt cache hit rate only when enabled and space permits", () => {
@@ -198,7 +198,7 @@ describe("minimalist editor frame", () => {
 		const cwdColor = calls.find(({ text }) => text === "project")?.color;
 		expect(branchColor).toBe("syntaxKeyword");
 		expect(branchColor).not.toBe(cwdColor);
-		const chromeCalls = calls.filter(({ text }) => /^[╭╮╰╯─│ –]+$/.test(text));
+		const chromeCalls = calls.filter(({ text }) => /^[─ –]+$/.test(text));
 		expect(chromeCalls.length).toBeGreaterThan(0);
 		expect(new Set(chromeCalls.map(({ color }) => color))).toEqual(new Set(["borderMuted"]));
 	});
@@ -300,7 +300,7 @@ describe("minimalist editor frame", () => {
 		expect(output).toContain("\x1b[90m42%\x1b[0m");
 		expect(output).toContain("\x1b[1;34mmain\x1b[0m");
 		expect(output).toContain("\x1b[1;36mproject\x1b[0m");
-		expect(output).toContain("\x1b[90m╭\x1b[0m");
+		expect(output).toContain("\x1b[90m─\x1b[0m");
 
 		for (const [contextPercent, expected] of [
 			[70, "\x1b[1;33m70%\x1b[0m"],
@@ -364,8 +364,8 @@ describe("minimalist editor frame", () => {
 
 	it("puts complete viewport counts first on their matching borders", () => {
 		const lines = render(80, "draft", { above: "7", below: "11" });
-		expect(lines[0]).toMatch(/^╭─ ↑ 7 more · 12s · release prep/);
-		expect(lines.at(-1)).toMatch(/^╰─ ↓ 11 more · feature\/minimalist \* ↑2 ↓1/);
+		expect(lines[0]).toMatch(/^─ ↑ 7 more · 12s · release prep/);
+		expect(lines.at(-1)).toMatch(/^─ ↓ 11 more · feature\/minimalist \* ↑2 ↓1/);
 	});
 
 	it.each([
@@ -458,8 +458,8 @@ describe("minimalist editor frame", () => {
 	it.each([5, 6, 8, 12, 20, 40, 80])("keeps every decorated row within %i columns", (width) => {
 		const lines = render(width);
 		expect(lines.every((line) => visibleWidth(line) <= width)).toBe(true);
-		expect(lines[0]).toMatch(/^╭.*╮$/);
-		expect(lines.at(-1)).toMatch(/^╰.*╯$/);
+		expect(lines[0]).toMatch(/^─.*─$/);
+		expect(lines.at(-1)).toMatch(/^─.*─$/);
 	});
 
 	it("fits long Git and cwd labels with the shared balanced border rule", () => {
@@ -476,7 +476,7 @@ describe("minimalist editor frame", () => {
 			config: config(),
 		});
 		expect(lines.every((line) => visibleWidth(line) <= 32)).toBe(true);
-		expect(lines.at(-1)).toMatch(/^╰.*╯$/);
+		expect(lines.at(-1)).toMatch(/^─.*─$/);
 		expect(lines.at(-1)).toContain("…");
 	});
 
@@ -708,7 +708,7 @@ describe("minimalist editor frame", () => {
 			}).join("\n");
 
 		const adaptive = renderWith(theme(), (text) => `\x1b[36m${text}\x1b[0m`);
-		expect(adaptive).toContain("\x1b[36m╭\x1b[0m");
+		expect(adaptive).toContain("\x1b[36m─\x1b[0m");
 		expect(adaptive).toContain("\x1b[36mhigh\x1b[0m");
 
 		for (const failedBorderColor of [
@@ -720,7 +720,7 @@ describe("minimalist editor frame", () => {
 		]) {
 			const calls: Array<{ color: string; text: string }> = [];
 			renderWith(recordingTheme(calls), failedBorderColor);
-			expect(calls).toContainEqual({ color: "error", text: "╭" });
+			expect(calls).toContainEqual({ color: "error", text: "─" });
 			expect(calls).toContainEqual({ color: "error", text: "high" });
 			expect(calls).not.toContainEqual({ color: "success", text: "high" });
 		}
@@ -735,7 +735,7 @@ describe("minimalist editor frame", () => {
 			config: config({ colors, editorBorderColorMode: "static" }),
 			borderColor: (text) => `\x1b[36m${text}\x1b[0m`,
 		});
-		expect(staticCalls).toContainEqual({ color: "error", text: "╭" });
+		expect(staticCalls).toContainEqual({ color: "error", text: "─" });
 		expect(staticCalls).toContainEqual({ color: "success", text: "high" });
 	});
 
@@ -759,7 +759,7 @@ describe("minimalist editor frame", () => {
 			}),
 			borderColor: (text) => `[theme]${text}`,
 		}).join("\n");
-		expect(output).toContain(`${ansi}╭\x1b[0m`);
+		expect(output).toContain(`${ansi}─\x1b[0m`);
 		expect(output).toContain(`${ansi}${level}\x1b[0m`);
 		expect(output).not.toContain("[theme]");
 	});
@@ -783,7 +783,7 @@ describe("minimalist editor frame", () => {
 					colorSources: { ...defaultConfig.colorSources, editor: "terminal" },
 				}),
 			}).join("\n");
-			expect(output).toContain(`${ansi}╭\x1b[0m`);
+			expect(output).toContain(`${ansi}─\x1b[0m`);
 			expect(output).toContain(`${ansi}${level}\x1b[0m`);
 		},
 	);
@@ -803,7 +803,7 @@ describe("minimalist editor frame", () => {
 				}),
 				borderColor: (text) => `[theme]${text}`,
 			}).join("\n");
-			expect(output).toContain("\x1b[90m╭\x1b[0m");
+			expect(output).toContain("\x1b[90m─\x1b[0m");
 			expect(output).not.toContain("[theme]");
 			expect(output).not.toContain("off");
 		},
@@ -980,7 +980,7 @@ describe("minimalist working line placement", () => {
 						workingLineFrame,
 					},
 				})[0];
-				expect(top).toContain(`${ansi}╭\x1b[0m`);
+				expect(top).toContain(`${ansi}─ \x1b[0m`);
 				expect(top).toContain(`${workingLineFrame}${ansi} ─ \x1b[0m`);
 				expect(stripVTControlCharacters(top)).toContain(
 					`${workingLineFrame} ─ workingline-border-test`,
@@ -1105,7 +1105,7 @@ describe("Minimalist unsaved layout defaults", () => {
 			}).map(stripVTControlCharacters);
 			expect(lines[0]).not.toContain("session");
 			if (expected) expect(lines.at(-1)).toContain(expected);
-			else expect(lines.at(-1)).toMatch(/^╰─+╯$/);
+			else expect(lines.at(-1)).toMatch(/^─+$/);
 			if (bottomLeft !== undefined) expect(lines.at(-1)).not.toContain("main");
 		},
 	);

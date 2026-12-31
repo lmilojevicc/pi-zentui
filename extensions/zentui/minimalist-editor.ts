@@ -115,15 +115,10 @@ export function renderFramedAutocompleteRows({
 	lines: string[];
 	renderBorder: (text: string) => string;
 }): string[] {
-	if (width <= 4 || lines.length === 0) return clampLines(lines, width);
-	const contentWidth = width - 4;
+	if (width <= 2 || lines.length === 0) return clampLines(lines, width);
+	const contentWidth = width - 2;
 	return clampLines(
-		[
-			`${renderBorder("├")}${renderBorder("─".repeat(width - 2))}${renderBorder("┤")}`,
-			...lines.map(
-				(line) => `${renderBorder("│")} ${fillLine(line, contentWidth)} ${renderBorder("│")}`,
-			),
-		],
+		[renderBorder("─".repeat(width)), ...lines.map((line) => ` ${fillLine(line, contentWidth)} `)],
 		width,
 	);
 }
@@ -560,7 +555,8 @@ function renderLabeledBorder(options: {
 	rightCorner: string;
 	renderBorder: (text: string) => string;
 }): string {
-	const innerWidth = Math.max(0, options.width - 2);
+	const cornerWidth = visibleWidth(options.leftCorner) + visibleWidth(options.rightCorner);
+	const innerWidth = Math.max(0, options.width - cornerWidth);
 	let left = options.left;
 	let right = options.right;
 	const fitLabels = () => {
@@ -624,13 +620,15 @@ function renderLabeledBorder(options: {
 		const start = Math.max(
 			leftWidth + 1,
 			Math.min(
-				Math.floor((options.width - middleWidth) / 2) - 1,
+				Math.floor((innerWidth - middleWidth) / 2),
 				innerWidth - rightWidth - middleWidth - 1,
 			),
 		);
 		fill = `${options.renderBorder("─".repeat(start - leftWidth - 1))}${options.renderBorder(" ")}${middle}${options.renderBorder(" ")}${options.renderBorder("─".repeat(innerWidth - rightWidth - start - middleWidth - 1))}`;
 	}
-	return `${options.renderBorder(options.leftCorner)}${leftPart}${fill}${rightPart}${options.renderBorder(options.rightCorner)}`;
+	const leftCorner = options.leftCorner ? options.renderBorder(options.leftCorner) : "";
+	const rightCorner = options.rightCorner ? options.renderBorder(options.rightCorner) : "";
+	return `${leftCorner}${leftPart}${fill}${rightPart}${rightCorner}`;
 }
 
 export function renderMinimalistFrame({
@@ -645,8 +643,8 @@ export function renderMinimalistFrame({
 	config,
 	borderColor,
 }: MinimalistFrameOptions): string[] {
-	if (width <= 4) return clampLines(editorLines, width);
-	const contentWidth = Math.max(0, width - 4);
+	if (width <= 2) return clampLines(editorLines, width);
+	const contentWidth = Math.max(0, width - 2);
 	const source = config.components.editor.colorSource;
 	const adaptive = config.components.editor.borderColorMode === "adaptive";
 	const thinking = sanitizeEditorMetadataText(metadata.thinkingLevel ?? "");
@@ -724,7 +722,7 @@ export function renderMinimalistFrame({
 	const topOperational = renderTopLeft(inputText, metadata, uiTheme, config, renderBorder, false);
 	const topViewport = viewportLabel("above", viewport?.above);
 	const topLeft = joinStyled([topViewport, topMetadata], separator);
-	const topRightBudget = Math.max(0, width - 8 - visibleWidth(topLeft));
+	const topRightBudget = Math.max(0, width - 6 - visibleWidth(topLeft));
 	const topFallbacks = [
 		joinStyled([topViewport, topOperational], separator),
 		topOperational,
@@ -755,8 +753,8 @@ export function renderMinimalistFrame({
 				true,
 				extensions,
 			),
-		leftCorner: "╭",
-		rightCorner: "╮",
+		leftCorner: "",
+		rightCorner: "",
 		renderBorder,
 	});
 	const bottomMetadata = renderBottomLeft(metadata, uiTheme, config);
@@ -766,8 +764,8 @@ export function renderMinimalistFrame({
 		left: joinStyled([bottomViewport, bottomMetadata], separator),
 		leftFallbacks: bottomViewport ? [bottomMetadata] : undefined,
 		right: renderBottomRight(metadata, uiTheme, config),
-		leftCorner: "╰",
-		rightCorner: "╯",
+		leftCorner: "",
+		rightCorner: "",
 		renderBorder,
 	});
 	if (Object.keys(minimalist.formats ?? {}).length) {
@@ -866,7 +864,7 @@ export function renderMinimalistFrame({
 			const middleSlot = position === "top" ? "topMiddle" : "bottomMiddle";
 			let left = label(leftSlot);
 			let right = label(rightSlot);
-			if (visibleWidth(left) + visibleWidth(right) + (left ? 3 : 1) + (right ? 3 : 1) > width - 2) {
+			if (visibleWidth(left) + visibleWidth(right) + (left ? 3 : 1) + (right ? 3 : 1) > width) {
 				includeCustom = false;
 				left = label(leftSlot);
 				right = label(rightSlot);
@@ -889,17 +887,15 @@ export function renderMinimalistFrame({
 						? undefined
 						: (budget) => label(leftSlot, budget),
 				fitRight: (budget) => label(rightSlot, budget),
-				leftCorner: position === "top" ? "╭" : "╰",
-				rightCorner: position === "top" ? "╮" : "╯",
+				leftCorner: "",
+				rightCorner: "",
 				renderBorder,
 			});
 		};
 		top = row("top");
 		bottom = row("bottom");
 	}
-	const content = editorLines.map(
-		(line) => `${renderBorder("│")} ${fillLine(line, contentWidth)} ${renderBorder("│")}`,
-	);
+	const content = editorLines.map((line) => ` ${fillLine(line, contentWidth)} `);
 	const autocomplete = renderFramedAutocompleteRows({
 		width,
 		lines: autocompleteLines.map((line) => `${" ".repeat(paddingX)}${line}`),

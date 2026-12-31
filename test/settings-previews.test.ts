@@ -117,8 +117,8 @@ describe("settings previews", () => {
 		expect(outputs["accent-rail"]).toContain("▍ settings     Open settings");
 		expect(outputs["accent-rail"]).toContain("  files        Search files");
 		expect(outputs["accent-rail"]).not.toContain("sonnet-4");
-		expect(outputs.minimalist).toContain("╭─ ↑ 2 more");
-		expect(outputs.minimalist).toContain("╰─ ↓ 3 more");
+		expect(outputs.minimalist).toContain("─ ↑ 2 more");
+		expect(outputs.minimalist).toContain("─ ↓ 3 more");
 		expect(outputs.minimalist).toContain("feat/settings-previews");
 		const disabled = config();
 		disabled.components.editor.enabled = false;
@@ -273,8 +273,8 @@ describe("settings previews", () => {
 		expect(copyFriendlyRows.at(-2)).toBe("");
 		expect(outputs.compact).toContain("▍ Please review this change safely.");
 		expect(outputs.compact).not.toContain("────────────────");
-		expect(outputs.labeled).toContain("╭─ User ─");
-		expect(outputs.labeled).toContain("╰────");
+		expect(outputs.labeled).toContain("─ User Prompt ─");
+		expect(outputs.labeled.split("\n").at(-1)).toMatch(/^─+$/);
 		const current = config();
 		const terminal = renderUserMessageSettingsPreview(current, theme(), 72).join("\n");
 		current.components.userMessages.colorSource = "theme";
