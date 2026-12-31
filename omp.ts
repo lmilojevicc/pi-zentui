@@ -7,6 +7,7 @@ import {
 import type { ExtensionContext, ExtensionFactory } from "@oh-my-pi/pi-coding-agent";
 import { registerOmpZentuiCommand } from "./extensions/zentui/omp-command.ts";
 import {
+	createLiveMarkdownDecorator,
 	createZentuiComposerShape,
 	OMP_COMPOSER_SHAPE_ID,
 } from "./extensions/zentui/omp-composer.ts";
@@ -68,7 +69,11 @@ const extension: ExtensionFactory = (pi) => {
 			snapshot: () => state.snapshot(),
 		}),
 	);
+	const liveMarkdown = createLiveMarkdownDecorator(() => state.config);
+	let removeLiveMarkdown: (() => void) | undefined;
 	const applySurfaces = (ctx: ExtensionContext) => {
+		removeLiveMarkdown?.();
+		removeLiveMarkdown = ctx.ui.composer?.addDecorator?.(liveMarkdown);
 		hostBar = hostDrawsStatusBar(pi.pi?.settings);
 		ctx.ui.composer?.setShape(
 			state.config.components.editor.enabled ? OMP_COMPOSER_SHAPE_ID : undefined,
@@ -109,6 +114,8 @@ const extension: ExtensionFactory = (pi) => {
 	});
 	pi.on("session_shutdown", (_event, ctx) => {
 		ctx.ui.composer?.setShape(undefined);
+		removeLiveMarkdown?.();
+		removeLiveMarkdown = undefined;
 		footer.unmount(ctx);
 		state.detach();
 	});

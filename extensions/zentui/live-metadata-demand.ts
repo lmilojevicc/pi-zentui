@@ -2,11 +2,12 @@ import {
 	FOOTER_FORMAT_ALIASES,
 	FOOTER_FORMAT_VARIABLES,
 	hasUnsupportedComponentStyle,
-	OPENCODE_FORMAT_VARIABLES,
+	isRailEditorStyle,
 	type ZentuiConfig,
 } from "./config.ts";
 import { editorMetadataReferences } from "./custom-variable-demand.ts";
 import { normalizeTemplateVariables } from "./custom-variable-format.ts";
+import { editorTemplateVariables } from "./editor-templates.ts";
 import { compiledFooterFormat } from "./footer-format.ts";
 import { isHostTemplateVariable } from "./host-template-values.ts";
 import { normalizeMinimalistVariables } from "./minimalist-template.ts";
@@ -16,16 +17,13 @@ export function editorHostReferences(config: ZentuiConfig): ReadonlySet<string> 
 	if (
 		!editor.enabled ||
 		hasUnsupportedComponentStyle(config, "editor") ||
-		editor.style === "accent-rail"
+		isRailEditorStyle(editor.style)
 	)
 		return new Set();
 	const aliases =
 		editor.style === "minimalist"
 			? normalizeMinimalistVariables(editor.styles.minimalist.variables)
-			: normalizeTemplateVariables(
-					editor.styles[editor.style].variables,
-					OPENCODE_FORMAT_VARIABLES,
-				);
+			: editorTemplateVariables(config, editor.style).variables;
 	return new Set(
 		[...editorMetadataReferences(config)].filter(
 			(name) => isHostTemplateVariable(name) && !Object.hasOwn(aliases, name),

@@ -1,21 +1,27 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
-import { mergeConfig } from "../extensions/zentui/config";
+import { type EditorStyle, mergeConfig } from "../extensions/zentui/config";
 import {
-	editMinimalistTemplates,
+	editEditorTemplates,
 	editMinimalistVariables,
 } from "../extensions/zentui/minimalist-settings";
 import { SessionLifecycle } from "../extensions/zentui/session-lifecycle";
 
-function harness(selections: Array<string | undefined>, edits: Array<string | undefined>) {
+function harness(
+	selections: Array<string | undefined>,
+	edits: Array<string | undefined>,
+	style: EditorStyle = "minimalist",
+) {
 	const lifecycle = new SessionLifecycle();
 	lifecycle.start();
 	const config = mergeConfig({
 		components: {
-			editor: { styles: { minimalist: { variables: { quota: "@scope/usage:quota" } } } },
+			editor: { style, styles: { minimalist: { variables: { quota: "@scope/usage:quota" } } } },
 		},
 	});
 	const setMinimalist = vi.fn();
+	const setPolished = vi.fn();
+	const setPanelEditor = vi.fn();
 	const notify = vi.fn();
 	const select = vi.fn(async () => selections.shift());
 	const editor = vi.fn(async () => edits.shift());
@@ -24,20 +30,72 @@ function harness(selections: Array<string | undefined>, edits: Array<string | un
 		sessionLifecycle: lifecycle,
 		getConfig: () => config,
 		setMinimalist,
+		setPolished,
+		setPanelEditor,
 		requestRender: vi.fn(),
 	};
-	return { ctx, deps, select, editor, notify, setMinimalist, lifecycle };
+	return {
+		ctx,
+		deps,
+		select,
+		editor,
+		notify,
+		setMinimalist,
+		setPolished,
+		setPanelEditor,
+		lifecycle,
+	};
 }
+
+describe("OpenCode Outline metadata settings", () => {
+	it.each(["opencode", "opencode-copy-friendly"] as const)(
+		"saves %s positions in the one place both variants read",
+		async (style) => {
+			const h = harness(["topRight", "Edit template", undefined], ["$cost"], style);
+			await editEditorTemplates(h.ctx, h.deps);
+			expect(h.setPolished).toHaveBeenCalledExactlyOnceWith(
+				{ formats: { topRight: "$cost" } },
+				h.ctx,
+			);
+			expect(h.setMinimalist).not.toHaveBeenCalled();
+		},
+	);
+	it("starts editing from the template the position shows now", async () => {
+		const h = harness(["bottomLeft", "Edit template", undefined], [undefined], "opencode");
+		await editEditorTemplates(h.ctx, h.deps);
+		expect(h.editor).toHaveBeenCalledWith(
+			expect.any(String),
+			"$model( $provider)( · $thinking)( · $fast_mode)( · $codex_quota)",
+		);
+		expect(h.setPolished).not.toHaveBeenCalled();
+	});
+	it("offers Slab its three positions and saves them under its own id", async () => {
+		const h = harness(["bottomRight", "Edit template", undefined], ["$cost"], "slab");
+		await editEditorTemplates(h.ctx, h.deps);
+		expect(h.editor).toHaveBeenCalledWith(expect.any(String), "$context(  $cost)");
+		expect(h.setPanelEditor).toHaveBeenCalledExactlyOnceWith(
+			"slab",
+			{ formats: { bottomRight: "$cost" } },
+			h.ctx,
+		);
+		expect(JSON.stringify(h.select.mock.calls)).not.toContain("top");
+	});
+	it("offers nothing for a style without metadata", async () => {
+		const h = harness(["topLeft"], [], "accent-rail");
+		await editEditorTemplates(h.ctx, h.deps);
+		expect(h.select).not.toHaveBeenCalled();
+	});
+});
 
 describe("Minimalist metadata settings", () => {
 	it("saves a deliberately empty slot without rewriting other slots", async () => {
 		const h = harness(["topMiddle", "Edit template", undefined], [""]);
-		await editMinimalistTemplates(h.ctx, h.deps);
+		await editEditorTemplates(h.ctx, h.deps);
 		expect(h.setMinimalist).toHaveBeenCalledExactlyOnceWith({ formats: { topMiddle: "" } }, h.ctx);
 	});
 	it("resets only the selected slot using a nullable sparse patch", async () => {
 		const h = harness(["bottomRight", "Reset / inherit", undefined], []);
-		await editMinimalistTemplates(h.ctx, h.deps);
+		await editEditorTemplates(h.ctx, h.deps);
 		expect(h.setMinimalist).toHaveBeenCalledExactlyOnceWith(
 			{ formats: { bottomRight: null } },
 			h.ctx,
@@ -45,14 +103,14 @@ describe("Minimalist metadata settings", () => {
 	});
 	it("does not save canceled or stale editor submissions", async () => {
 		const canceled = harness(["topLeft", "Edit template", undefined], [undefined]);
-		await editMinimalistTemplates(canceled.ctx, canceled.deps);
+		await editEditorTemplates(canceled.ctx, canceled.deps);
 		expect(canceled.setMinimalist).not.toHaveBeenCalled();
 		const stale = harness(["topLeft", "Edit template"], ["changed"]);
 		stale.editor.mockImplementationOnce(async () => {
 			stale.lifecycle.shutdown();
 			return "changed";
 		});
-		await editMinimalistTemplates(stale.ctx, stale.deps);
+		await editEditorTemplates(stale.ctx, stale.deps);
 		expect(stale.setMinimalist).not.toHaveBeenCalled();
 	});
 	it("replaces normalized aliases and rejects reserved or malformed names without saving", async () => {

@@ -664,4 +664,51 @@ describe("same-row pending ownership proof", () => {
 			await h.emit("session_shutdown", { reason: "quit" });
 		}
 	});
+
+	describe("terminal colors", () => {
+		const withTui = (h: ReturnType<typeof runtime>) => {
+			const queryTerminalColors = vi.fn(async () => ({}));
+			const tui = { queryTerminalColors, invalidate() {}, requestRender() {} };
+			Object.assign(h.ui, {
+				setWidget: (_key: string, factory: unknown) => {
+					if (typeof factory === "function") factory(tui, theme);
+				},
+			});
+			return queryTerminalColors;
+		};
+		it("asks at session start and when the user submits, not when a run starts", async () => {
+			save({ enabled: true });
+			const h = runtime();
+			const query = withTui(h);
+			await h.emit("session_start");
+			expect(query).toHaveBeenCalledTimes(1);
+			// A run can start by itself while an external editor owns the terminal.
+			await h.emit("agent_start");
+			await h.emit("input", { source: "extension" });
+			await h.emit("input", { source: "rpc" });
+			expect(query).toHaveBeenCalledTimes(1);
+			await h.emit("input", { source: "interactive" });
+			expect(query).toHaveBeenCalledTimes(2);
+			await h.emit("session_shutdown", { reason: "quit" });
+		});
+		it("asks once tool display is turned on, and never while it is off", async () => {
+			save({ enabled: false });
+			const h = runtime();
+			const query = withTui(h);
+			await h.emit("session_start");
+			await h.emit("input", { source: "interactive" });
+			expect(query).not.toHaveBeenCalled();
+			required(h.deps.setToolDisplayComponent)({ enabled: true }, h.ctx);
+			expect(query).toHaveBeenCalledTimes(1);
+			await h.emit("session_shutdown", { reason: "quit" });
+		});
+		it("never asks on a skin-only host", async () => {
+			save({ enabled: true });
+			const h = runtime({ skinOnly: true });
+			const query = withTui(h);
+			await h.emit("session_start");
+			await h.emit("input", { source: "interactive" });
+			expect(query).not.toHaveBeenCalled();
+		});
+	});
 });

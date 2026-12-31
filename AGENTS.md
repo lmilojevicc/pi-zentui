@@ -63,8 +63,13 @@ Zentui is a set of independently selectable TUI components, not a bundled UI mod
 - `extensions/zentui/tool-display/controller.ts` — decides which tool calls Zentui draws.
 - `extensions/zentui/tool-display/looks/` — the Cards, Blocks and Tidy looks: facts of a call (`facts.ts`), its rows (`draw.ts`, `codemode.ts`, `command.ts`), and the Pi renderers (`renderers.ts`).
 - `extensions/zentui/tool-display/changes.ts`, `diff-renderer.ts` — edit and write diffs, which must match pi-tool-display (`test/tool-display-diff-parity.test.ts`).
-- `extensions/zentui/ui.ts` — custom editor frame.
-- `extensions/zentui/user-message.ts` — prompt-box-style user message rendering.
+- `extensions/zentui/ui.ts` — wraps Pi's editor and hands its rows to the selected style.
+- `extensions/zentui/polished-frame.ts`, `minimalist-editor.ts`, `accent-rail-editor.ts`, `panel-editor.ts` — the editor styles. `panel-editor.ts` holds the filled ones: OpenCode, Slab, Flex, Chips and Double rail.
+- `extensions/zentui/editor-templates.ts`, `editor-positions.ts` — which details an editor shows, and fitting them into a row.
+- `extensions/zentui/live-markdown.ts` — colors the Markdown of a draft. It must never change text, width or line breaks.
+- `extensions/zentui/user-message.ts` — patches Pi's user messages and finds their time.
+- `extensions/zentui/user-message-styles.ts` — draws the message styles.
+- `extensions/zentui/surface.ts`, `rail-glyph.ts` — filled rows with half-row edges, and the rail icon of each style.
 
 ## Config
 

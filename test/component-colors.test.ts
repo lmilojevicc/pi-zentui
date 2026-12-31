@@ -16,7 +16,8 @@ import {
 	saveComponentColor,
 	type ZentuiConfig,
 } from "../extensions/zentui/config";
-import { renderEditorMetadataFormat } from "../extensions/zentui/editor-metadata-format";
+import { renderEditorMetadataTokens } from "../extensions/zentui/editor-metadata-format";
+import { parseFooterFormat } from "../extensions/zentui/footer-format";
 import { installFooter } from "../extensions/zentui/footer";
 import { emptyGitStatus } from "../extensions/zentui/git";
 import { renderMinimalistFrame } from "../extensions/zentui/minimalist-editor";
@@ -145,6 +146,7 @@ const renderers = {
 
 function legacyKey(owner: ColorOwner, key: string) {
 	if (owner === "workingLine" && key === "turnSummary") return "workingLineHigh";
+	if (owner === "userMessages" && key === "rail") return "editorAccent";
 	if (
 		owner === "footer" ||
 		(owner === "editor" &&
@@ -383,19 +385,21 @@ describe("typed component color inheritance", () => {
 			thinking: "max",
 			sessionName: "Session",
 		};
-		expect(renderEditorMetadataFormat("$model", values, theme, config)).toBe(
-			renderEditorMetadataFormat("$model", values, theme, before),
+		expect(renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, config)).toBe(
+			renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, before),
 		);
 		config.components.editor.colors.thinking = "red";
-		expect(renderEditorMetadataFormat("$thinking", values, theme, config)).toBe(
+		expect(renderEditorMetadataTokens(parseFooterFormat("$thinking"), values, theme, config)).toBe(
 			"\x1b[31mmax\x1b[0m",
 		);
 		config.components.editor.colors.thinkingXhigh = "green";
-		expect(renderEditorMetadataFormat("$thinking", values, theme, config)).toBe(
+		expect(renderEditorMetadataTokens(parseFooterFormat("$thinking"), values, theme, config)).toBe(
 			"\x1b[32mmax\x1b[0m",
 		);
 		config.components.editor.colors.thinkingMax = "";
-		expect(renderEditorMetadataFormat("$thinking", values, theme, config)).toBe("max");
+		expect(renderEditorMetadataTokens(parseFooterFormat("$thinking"), values, theme, config)).toBe(
+			"max",
+		);
 	});
 	it("uses explicit prompt, then configured accent, including deliberate empty", () => {
 		const config = base();
@@ -537,18 +541,18 @@ describe("opencode shell-mode rail color", () => {
 			thinking: "max",
 			sessionName: "Session",
 		};
-		expect(renderEditorMetadataFormat("$model", values, theme, config)).toBe(
+		expect(renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, config)).toBe(
 			"\x1b[34mModel\x1b[0m",
 		);
-		expect(renderEditorMetadataFormat("$model", values, theme, config, true)).toBe(
-			"\x1b[96mModel\x1b[0m",
-		);
+		expect(
+			renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, config, true),
+		).toBe("\x1b[96mModel\x1b[0m");
 		config.components.editor.colors = { shellRail: "red" };
-		expect(renderEditorMetadataFormat("$model", values, theme, config, true)).toBe(
-			"\x1b[31mModel\x1b[0m",
-		);
-		expect(renderEditorMetadataFormat("$model", values, theme, config, false)).toBe(
-			"\x1b[34mModel\x1b[0m",
-		);
+		expect(
+			renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, config, true),
+		).toBe("\x1b[31mModel\x1b[0m");
+		expect(
+			renderEditorMetadataTokens(parseFooterFormat("$model"), values, theme, config, false),
+		).toBe("\x1b[34mModel\x1b[0m");
 	});
 });

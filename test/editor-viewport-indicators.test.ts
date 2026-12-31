@@ -403,8 +403,9 @@ describe("editor viewport indicators", () => {
 			const suggestions = ["\x1b[1m→ settings\x1b[0m", "  files", "\x1b[90m (1/47) \x1b[0m"];
 			const lines = wrapped(baseEditor({ autocomplete: suggestions }), { style }).render(40);
 			const plain = lines.map((line) => line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, ""));
-			expect(plain).toContain("  settings".padEnd(40));
-			expect(plain).toContain("  files".padEnd(40));
+			const indent = style === "opencode" ? "  " : " ";
+			expect(plain).toContain(`${indent}settings`.padEnd(40));
+			expect(plain).toContain(`${indent}files`.padEnd(40));
 			expect(plain.some((line) => line.includes("→"))).toBe(false);
 			expect(plain.some((line) => line.includes("(1/47)"))).toBe(false);
 			expect(plain.at(-1)).toContain("↑↓ Navigate");
@@ -440,7 +441,7 @@ describe("editor viewport indicators", () => {
 				expect(widths).toHaveLength(1);
 				expect(widths[0]).toBeLessThan(40);
 				expect(lines.join("\n")).not.toContain("↑↓ Navigate");
-				expect(lines.some((line) => line.startsWith("▎"))).toBe(false);
+				expect(lines.some((line) => line.startsWith("▍"))).toBe(false);
 			}
 		},
 	);
@@ -500,7 +501,7 @@ describe("editor viewport indicators", () => {
 			expect(replacement).not.toHaveBeenCalled();
 			expect(base.autocompleteList.render).toBe(replacement);
 			expect(lines.join("\n")).not.toContain("↑↓ Navigate");
-			expect(lines.some((line) => line.startsWith("▎"))).toBe(false);
+			expect(lines.some((line) => line.startsWith("▍"))).toBe(false);
 		},
 	);
 
@@ -600,7 +601,7 @@ describe("editor viewport indicators", () => {
 			expect(autocompleteList.render).toBe(replacement);
 			expect(lines.some((line) => line.includes("→ original"))).toBe(true);
 			expect(lines.join("\n")).not.toContain("↑↓ Navigate");
-			expect(lines.some((line) => line.startsWith("▎"))).toBe(false);
+			expect(lines.some((line) => line.startsWith("▍"))).toBe(false);
 		},
 	);
 
@@ -1012,7 +1013,7 @@ describe("same-render autocomplete capture", () => {
 			expect(predecessor).toHaveBeenCalledTimes(1);
 			expect(Object.hasOwn(target, "render")).toBe(true);
 			expect(lines.join("\n")).not.toContain("↑↓ Navigate");
-			expect(lines.some((line) => line.startsWith("▎"))).toBe(false);
+			expect(lines.some((line) => line.startsWith("▍"))).toBe(false);
 		},
 	);
 
@@ -1048,7 +1049,7 @@ describe("accent rail editor integration", () => {
 		});
 		const lines = editor.render(24);
 		expect(lines).toHaveLength(3);
-		expect(lines[0]).toMatch(/^▎ typed text/);
+		expect(lines[0]).toMatch(/^▍ typed text/);
 		expect(lines.every((line) => visibleWidth(line) === 24)).toBe(true);
 		expect(lines.slice(1).map((line) => line.trimEnd())).toEqual(["one", "two"]);
 	});
@@ -1059,7 +1060,7 @@ describe("accent rail editor integration", () => {
 
 		expect(lines).toHaveLength(3);
 		expect(lines[0]).toBe("");
-		expect(lines[1]).toMatch(/^▎ typed text/);
+		expect(lines[1]).toMatch(/^▍ typed text/);
 		expect(lines[2]).toBe("");
 		expect([...lines, "footer"].slice(-3)).toEqual([lines[1], "", "footer"]);
 	});
@@ -1069,13 +1070,13 @@ describe("accent rail editor integration", () => {
 		const editor = wrapped(base, { style: "accent-rail" });
 		const lines = editor.render(24);
 		expect(lines).toEqual(base.render(22));
-		expect(lines.join("\n")).not.toContain("▎");
+		expect(lines.join("\n")).not.toContain("▍");
 	});
 
 	it("renders the standalone editor with the same reserved rows and accent rail", () => {
 		const lines = standalone("accent-rail").render(24);
 		expect(lines[0]).toBe("");
-		expect(lines[1]).toMatch(/^▎ /);
+		expect(lines[1]).toMatch(/^▍ /);
 		expect(lines[2]).toBe("");
 		expect(lines.every((line) => visibleWidth(line) <= 24)).toBe(true);
 	});
@@ -1139,11 +1140,11 @@ describe("minimalist editor integration", () => {
 		current = withEditorStyle(current, "opencode");
 		const polishedAgain = editor.render(40);
 
-		expect(rawWidths).toEqual([36, 38, 36, 34, 36]);
+		expect(rawWidths).toEqual([36, 36, 36, 34, 36]);
 		expect(polished.join("\n").match(/provider/g)).toHaveLength(1);
 		expect(lowRail.join("\n").match(/provider/g)).toHaveLength(1);
 		expect(accentRail[0]).toBe("");
-		expect(accentRail[1]).toMatch(/^▎ typed text/);
+		expect(accentRail[1]).toMatch(/^▍ typed text/);
 		expect(accentRail[2]).toBe("");
 		expect(accentRail.join("\n")).not.toContain("provider");
 		expect(minimalist[0]).toMatch(/^╭.*╮$/);
@@ -1387,7 +1388,17 @@ function ompBoxRows(width: number, content: string[], autocomplete: string[] = [
 }
 
 describe("OMP native box compatibility", () => {
-	const styles = ["opencode", "opencode-copy-friendly", "accent-rail", "minimalist"] as const;
+	const styles = [
+		"opencode-filled",
+		"slab",
+		"flex",
+		"chips",
+		"opencode",
+		"opencode-copy-friendly",
+		"accent-rail",
+		"double-rail",
+		"minimalist",
+	] as const;
 
 	it.each(styles)("retains shell, multiline, caret and private autocomplete in %s", (style) => {
 		const input = ["! echo 中👩‍💻", "  second line", `last ${CURSOR_MARKER}\x1b[7m \x1b[27m`];
@@ -1481,7 +1492,17 @@ describe("OMP native box compatibility", () => {
 });
 
 describe("OMP default band compatibility", () => {
-	it.each(["opencode", "opencode-copy-friendly", "accent-rail", "minimalist"] as const)(
+	it.each([
+		"opencode-filled",
+		"slab",
+		"flex",
+		"chips",
+		"opencode",
+		"opencode-copy-friendly",
+		"accent-rail",
+		"double-rail",
+		"minimalist",
+	] as const)(
 		"preserves the native status line, prompt, cursor and public autocomplete in %s",
 		(style) => {
 			const list = { render: (_width: number) => ["→ /help", "  /model"] };

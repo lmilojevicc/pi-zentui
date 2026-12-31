@@ -16,7 +16,7 @@ Disabled, native and unowned surfaces do not demand these probes on behalf of Ze
 
 ## Start with minimal overrides
 
-Do not copy the complete defaults into your file. Omitted fields keep defaults and source-aware inheritance. New installs enable Opencode Editor, Framed User messages, Zentui selector borders, Starship Footer, and Working line with Border placement; Thinking and Tool display are disabled. All presets inherit these Working-line defaults without overriding saved choices.
+Do not copy the complete defaults into your file. Omitted fields keep defaults and source-aware inheritance. New installs enable the OpenCode Outline Editor and messages, Zentui selector borders, Starship Footer, and Working line with Border placement; Thinking and Tool display are disabled. All presets inherit these Working-line defaults without overriding saved choices.
 
 Change just one surface:
 
@@ -48,7 +48,7 @@ Native releases Zentui's ownership; Hidden hides Footer metrics, path, and model
 The interactive `/zentui` menu is split into eight component-oriented sections. Use `Tab` and `Shift+Tab` to switch sections. Selection/Change/Back/Close hints follow injected host keybindings (with older-host defaults when unavailable). Narrow help retains Change, Sections, and Back (on child pages) or Close guidance:
 
 1. **Appearance** — component Preset; selector-border enablement, informational fixed style, and colors; icon mode.
-2. **Editor** — enablement, style, colors, Codex quota, model label, border behavior, viewport indicators, settings for the selected editor style, and a static synthetic preview.
+2. **Editor** — enablement, style, colors, Codex quota, model label, border behavior, viewport indicators, Live Markdown, settings for the selected editor style, and a static synthetic preview.
 3. **User messages** — enablement, style, colors, and a static synthetic Markdown preview.
 4. **Thinking** — Calm tail, Steps, Rail, or Streaming, and the mark before the title. Turning it on needs a restart; styles and icons change live. The private renderer may break after Pi updates.
 5. **Working line** — ownership, settled Turn summary, spinner and text speeds, optional spinner-color motion, text animation, color source, custom messages, Tool/Elapsed/Thinking time/Tokens/Token rate segments, and animated preview.
@@ -62,7 +62,7 @@ The two Footer child entries appear only with Starship selected. Child headings 
 
 Editor, User messages, Thinking, and Working line retain independent configuration. Editor, User-message, and Thinking previews remain visible while their component is disabled. Only the Working-line preview owns an animation timer. Footer’s Starship-specific rows are shown only while Starship is selected; Extension statuses offers the same unprefixed placement/color rows in every Footer style. Native saves dormant Starship position/color preferences without changing Pi's layout. Footer Color overrides remain available for preconfiguration under every Footer style and say **Saved for Starship** when inactive. Native and Hidden hide the two child entries without changing their saved preferences. Other dormant choices explain their scope without rewriting values. Auto icons assume a Nerd Font without detecting one; ASCII replaces icons only, not all borders or UI glyphs.
 
-Free-form values such as custom formats, Opencode metadata formats, and previously unseen, unsaved extension keys remain JSON-only. Component raw colors are editable through each component’s **Color overrides** action, with explicit **Reset / inherit**. Editor and Starship Footer also offer **Individual custom value colors**, listing current publishers, valid alias targets, and saved publisher overrides. Working-line speed accepts validated custom milliseconds in `/zentui`.
+Free-form values such as custom formats, the older OpenCode Outline `metadataFormat`, and previously unseen, unsaved extension keys remain JSON-only. Component raw colors are editable through each component’s **Color overrides** action, with explicit **Reset / inherit**. Editor and Starship Footer also offer **Individual custom value colors**, listing current publishers, valid alias targets, and saved publisher overrides. Working-line speed accepts validated custom milliseconds in `/zentui`.
 
 Every section and Footer child page has a direct route and completion:
 
@@ -110,24 +110,34 @@ Every section and Footer child page has a direct route and completion:
 Use the first **Appearance → Preset** row, or one of these exact commands:
 
 ```text
+/zentui preset opencode-filled
 /zentui preset opencode
 /zentui preset opencode-copy-friendly
+/zentui preset slab
+/zentui preset flex
+/zentui preset chips
 /zentui preset rail
+/zentui preset double-rail
 /zentui preset minimalist
 ```
 
-| Preset ID                | `components.editor`                                | `components.footer.style` | `components.userMessages`                        |
-| ------------------------ | -------------------------------------------------- | ------------------------- | ------------------------------------------------ |
-| `opencode`               | `enabled: true`, `style: "opencode"`               | `"starship"`              | `enabled: true`, `style: "framed"`               |
-| `opencode-copy-friendly` | `enabled: true`, `style: "opencode-copy-friendly"` | `"starship"`              | `enabled: true`, `style: "framed-copy-friendly"` |
-| `rail`                   | `enabled: true`, `style: "accent-rail"`            | `"starship"`              | `enabled: true`, `style: "compact"`              |
-| `minimalist`             | `enabled: true`, `style: "minimalist"`             | `"hidden"`                | `enabled: false` (style preserved)               |
+| Preset ID                | Name                             | `components.editor`                                | `components.footer.style` | `components.userMessages`                                     |
+| ------------------------ | -------------------------------- | -------------------------------------------------- | ------------------------- | ------------------------------------------------------------- |
+| `opencode-filled`        | OpenCode                         | `enabled: true`, `style: "opencode-filled"`        | `"starship"`              | `enabled: true`, `style: "opencode-filled"`                   |
+| `opencode`               | OpenCode Outline                 | `enabled: true`, `style: "opencode"`               | `"starship"`              | `enabled: true`, `style: "framed"`                            |
+| `opencode-copy-friendly` | OpenCode Outline (copy-friendly) | `enabled: true`, `style: "opencode-copy-friendly"` | `"starship"`              | `enabled: true`, `style: "framed-copy-friendly"`              |
+| `slab`                   | Slab                             | `enabled: true`, `style: "slab"`                   | `"starship"`              | `enabled: true`, `style: "slab"`, `styles.slab.padded: false` |
+| `flex`                   | Flex                             | `enabled: true`, `style: "flex"`                   | `"starship"`              | `enabled: true`, `style: "slab"`, `styles.slab.padded: false` |
+| `chips`                  | Chips                            | `enabled: true`, `style: "chips"`                  | `"starship"`              | `enabled: true`, `style: "slab"`, `styles.slab.padded: false` |
+| `rail`                   | Accent Rail                      | `enabled: true`, `style: "accent-rail"`            | `"starship"`              | `enabled: true`, `style: "compact"`                           |
+| `double-rail`            | Double rail                      | `enabled: true`, `style: "double-rail"`            | `"starship"`              | `enabled: true`, `style: "slab"`, `styles.slab.padded: false` |
+| `minimalist`             | Minimalist                       | `enabled: true`, `style: "minimalist"`             | `"hidden"`                | `enabled: true`, `style: "slab"`, `styles.slab.padded: true`  |
 
-These are one-time, atomic selection patches, not ongoing profiles. Only the listed leaves are written, with the existing obsolete copy-friendly/Footer-enabled migration flags removed when their styles are explicitly selected. Colors and color sources, per-style options, icons, Footer segments/templates/path settings, all other components, and unknown fields remain untouched. Unsupported future style IDs are preserved unless the preset explicitly replaces that style; Minimalist even preserves an unsupported dormant message style. Existing legacy option resolution continues to work.
+These are one-time, atomic selection patches, not ongoing profiles. Only the listed leaves are written, with the existing obsolete copy-friendly/Footer-enabled migration flags removed when their styles are explicitly selected. Colors and color sources, other per-style options, icons, Footer segments/templates/path settings, all other components, and unknown fields remain untouched. Unsupported future style IDs are preserved unless the preset explicitly replaces that style. Existing legacy option resolution continues to work.
 
-**Custom** is a derived display state, not a selectable preset or a saved key. Matching checks only the listed selection leaves, not colors/options or current runtime ownership; Minimalist ignores dormant message style. Unsupported active selected styles do not match. Hand-editing or individually changing a selection can show Custom; returning to a matching combination restores the preset label. No `preset` config key is used, and nothing is automatically reapplied on startup. New-install defaults remain unchanged and match Opencode.
+**Custom** is a derived display state, not a selectable preset or a saved key. Matching checks only the listed leaves, not colors, other options or current runtime ownership. Unsupported active selected styles do not match. Hand-editing or individually changing a selection can show Custom; returning to a matching combination restores the preset label. No `preset` config key is used, and nothing is automatically reapplied on startup. New-install defaults remain unchanged and match OpenCode Outline.
 
-The existing Minimalist editor stays enabled with its saved metadata/options. Disabled User messages releases only Zentui styling, leaving native or predecessor rendering intact. Hidden owns a status-only Footer (no rows when no allowed statuses remain), whereas Native releases Zentui's Footer to Pi or a predecessor; `/zentui statusline disable` still selects Native, not Hidden.
+The existing Minimalist editor stays enabled with its saved metadata/options. Hidden owns a status-only Footer (no rows when no allowed statuses remain), whereas Native releases Zentui's Footer to Pi or a predecessor; `/zentui statusline disable` still selects Native, not Hidden.
 
 Selecting presets keeps the settings panel open and preserves its focus. Config, Footer, and User messages update immediately; editor installation waits until the panel closes and Pi restores the draft. Only the latest editor settings are reconciled on exit, and shutdown cancels pending installation. With public editor-text APIs available, opening settings expands nonempty drafts before Pi snapshots them, preserving collapsed paste contents; this can move the cursor to the end and add an undo step. Empty drafts are untouched. Older hosts without these APIs retain Pi's existing draft-restoration behavior. Saves fail without changing active settings or overwriting corrupt/unreadable JSON. Live application reconciles only Editor, User messages, Footer, and dependent timers. Editor ownership restrictions are reported as saved-but-not-applied/reload-required; Footer host failures retain existing fail-open behavior. Direct preset commands also save in non-TUI modes without installing TUI components. Unknown IDs, missing IDs, and extra arguments do not change settings.
 
@@ -201,20 +211,29 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 			"borderColorMode": "static",
 			"modelLabel": "id",
 			"viewportIndicators": true,
+			"liveMarkdown": false,
 			"styles": {
+				"opencode-filled": {
+					"copyFriendly": false,
+					"rail": "thin"
+				},
+				"slab": {},
+				"flex": {},
+				"chips": {},
 				"opencode": {
-					"metadataFormat": "$model  $provider(  $thinking)(  $fast_mode)(  $codex_quota)",
+					"metadataFormat": "$model( $provider)( · $thinking)( · $fast_mode)( · $codex_quota)",
 					"completionMenu": "palette"
 				},
 				"opencode-copy-friendly": {
-					"metadataFormat": "$model  $provider(  $thinking)(  $fast_mode)(  $codex_quota)",
+					"metadataFormat": "$model( $provider)( · $thinking)( · $fast_mode)( · $codex_quota)",
 					"completionMenu": "palette"
 				},
 				"accent-rail": {
-					"rail": "▎",
+					"rail": "▍",
 					"asciiRail": "|",
 					"transparent": false
 				},
+				"double-rail": {},
 				"minimalist": {
 					"formats": {
 						"bottomLeft": "$session_name$join_sep($git_branch)"
@@ -240,8 +259,18 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 			"style": "framed",
 			"colorSource": "terminal",
 			"styles": {
+				"opencode-filled": {
+					"copyFriendly": false,
+					"rail": "thin"
+				},
 				"framed": {},
 				"framed-copy-friendly": {},
+				"slab": {
+					"padded": false
+				},
+				"folder": {},
+				"hatched": {},
+				"messenger": {},
 				"compact": {},
 				"labeled": {}
 			}
@@ -443,14 +472,14 @@ Reference only—not a starter file. Prefer the minimal overrides above. Optiona
 
 - Style values accept Starship/terminal strings such as `bold purple`, `fg:202`, `#89b`, `#89b4fa`, and `bg:blue fg:bright-green`, or Pi theme tokens such as `accent`, `borderMuted`, and `thinkingHigh`. Short `#rgb` values expand to `#rrggbb`.
 - `projectRefreshIntervalMs` controls project-status polling, not opt-in quota refresh. `0` disables project polling. Values `1..4999` clamp to the five-second minimum; invalid or non-finite values use `30000`.
-- `components.editor` owns Editor enablement, `opencode | opencode-copy-friendly | accent-rail | minimalist` style selection, color source, border mode, model label, viewport indicators, and all four style configurations.
+- `components.editor` owns Editor enablement, `opencode-filled | opencode | opencode-copy-friendly | slab | flex | chips | accent-rail | double-rail | minimalist` style selection, color source, border mode, model label, viewport indicators, and the configuration of each style.
 - Editor `modelLabel` uses `id` by default; `name` uses the display name with ID fallback. Footer has an independent `modelLabel` control.
-- `components.userMessages` owns User-message enablement, `framed | framed-copy-friendly | compact | labeled` style selection, and color source. Disabling it delegates byte-for-byte to Pi's native renderer.
+- `components.userMessages` owns User-message enablement, `opencode-filled | framed | framed-copy-friendly | slab | folder | hatched | messenger | compact | labeled` style selection, and color source. Disabling it delegates byte-for-byte to Pi's native renderer.
 - `components.toolDisplay` independently owns opt-in tool-call/result rendering. `bashSyntax` (`semantic | pi`, default `semantic`) colors commands only; presets never change it. `style` is `cards`, `blocks` (default) or `tidy`; `looks` changes one kind of tool, `statusIcons` sets the marks and `runningIcon` can animate the one for running calls. Styles from 0.36 (`opencode`, `balanced`, `verbose`, `native`) move over by themselves. Unsupported hosts stay native; saved preferences remain dormant. Only this owner is persisted by its settings edits, and no pi-tool-display config is read or written. See [Tool display](./tool-display.md).
 - `components.thinkingSteps` independently owns opt-in **Thinking** display. It defaults to `{ "enabled": false, "mode": "steps", "icon": "none" }`. Modes are `tail | steps | rail | streaming`; icons are `none | star | dot | edge`. The former `tree` is read as `steps` and the former `streaming-experimental` as `streaming`; both are saved under the new name.
 - All modes decorate Pi's private host renderer and are tested on the minimum supported Pi and the newest one in the lockfile. Styles and icons switch live. First enable and re-enable after a live disable require restart; live disable restores native thinking. Changes while disabled only preconfigure.
 - `components.workingLine.enabled` is the sole Working-line ownership switch. Thinking never enables, configures, or owns the Working line and leaves the existing **Thinking time** option unchanged.
-- `components.workingLine.placement` (`above | border`) selects a floating row or the Minimalist/Opencode top border (default). Accent Rail supports only Above. Disabled, native, unavailable, or unsafe/narrow editors and Pi versions without working-row visibility control fall back to Above without changing saved choices. Legacy `input` normalizes to `above`; the prompt remains available for typing.
+- `components.workingLine.placement` (`above | border`) selects a floating row or the top border of Minimalist and OpenCode Outline (default). OpenCode, Slab, Flex, Chips, Accent Rail and Double rail are filled and support only Above. Disabled, native, unavailable, or unsafe/narrow editors and Pi versions without working-row visibility control fall back to Above without changing saved choices. Legacy `input` normalizes to `above`; the prompt remains available for typing.
 - `components.selectorBorders` owns selector-border enablement, fixed `zentui` style, and color source. Disable it for native Pi behavior.
 - `components.footer` owns `native | starship | hidden` style selection, color source, model label, and Starship options. Hidden hides its main segments, retaining only allowed extension statuses; an empty status line occupies no rows.
 - Starship's package-version segment reads the project manifest and is distinct from the runtime segment, which reports the installed toolchain.
@@ -478,10 +507,10 @@ This example enables only Editor quota, without changing any component's style o
 - `--` means unavailable, including a missing window, unsupported auth API/account, or no successful request. `0%` means exhausted. A newer partial response replaces the previous snapshot completely.
 - Transient HTTP/network/schema failures and refresh deadlines (including slow authentication lookups) retain successful values with a textual `stale` warning. Values older than two minutes also become stale. Missing, failed, or rejected authentication clears the cache, as do account changes, provider changes, loss of all consumers, and teardown. Credentials and quota are never persisted by Zentui.
 - One shared poller refreshes roughly every minute, including idle time, only in a TUI session with an owned, enabled eligible consumer. Both toggles off means no quota auth lookup or request. Editor templates without `$codex_quota` do not create demand; Footer considers both wide and responsive compact paths. HTTP 429 can delay the next request via `Retry-After`. Each refresh has a ten-second deadline; late uncancelable auth results are ignored.
-- Opencode variants include quota conditionally in their shipped metadata defaults. Minimalist adds it beside context when space allows. Accent Rail adds one editor-owned row beneath input and viewport indicators, before autocomplete. At narrow widths quota is omitted as a unit rather than clipping away labels or `stale`. Input text and Working line are unaffected.
+- OpenCode Outline variants include quota conditionally in their shipped metadata defaults. Minimalist adds it beside context when space allows. Accent Rail and Double rail add one editor-owned row beneath input and viewport indicators, before autocomplete. At narrow widths quota is omitted as a unit rather than clipping away labels or `stale`. Input text and Working line are unaffected.
 - Quota reuses the selected component's `contextNormal`, `contextWarning`, and `contextError` color roles. Remaining quota at or below 50% uses warning, at or below 20% uses error; stale values use at least warning. Editor never borrows Footer overrides. Settings previews use synthetic values only.
 
-**Custom templates remain authoritative.** Saved nonempty formats, including copies of old defaults, are never rewritten or augmented outside the template. Add `(  $codex_quota)` to either Opencode variant's `metadataFormat`, `($sep$codex_quota)` to a Footer wide `format`, or `$wrap_sep($codex_quota)` to `compactFormat`. Tokens remain empty when the corresponding quota toggle is off or the provider is ineligible. Unlike ordinary Footer `segments` flags, quota consent cannot be bypassed by a template.
+**Custom templates remain authoritative.** Saved nonempty formats are never rewritten or augmented outside the template. Add `( · $codex_quota)` to any Editor position, `($sep$codex_quota)` to a Footer wide `format`, or `$wrap_sep($codex_quota)` to `compactFormat`. Tokens remain empty when the corresponding quota toggle is off or the provider is ineligible. Unlike ordinary Footer `segments` flags, quota consent cannot be bypassed by a template.
 
 **Compatibility and privacy:** Zentui uses Pi's public active-model metadata, `modelRegistry.getProvider("openai-codex")`, and `getProviderAuth("openai-codex")` (and, for header-sourced `openai` quota, `modelRegistry.getProvider("openai")`), available on every supported Pi version. Hosts without safe model/provider routing metadata do not collect or display quota; unavailable auth shows placeholders. There is no fallback to private storage or older credential APIs; the Pi minimum is 1.10.0. Auth is sent only to `https://chatgpt.com/backend-api/wham/usage`, with redirects rejected. JWT decoding is limited to the account-routing claim and is not identity verification. An opaque credential change invalidates cached data conservatively.
 
@@ -529,7 +558,7 @@ Empty strings and whitespace-only strings mean deliberately **unstyled**, not mi
 | `editor`           | `cacheHit`                                                                                                                                                                                                                                                                               | Optional shared `cacheHit`, then Editor `contextNormal`; used only by Minimalist cache-hit metadata                                                                           |
 | `editor`           | `gitBranch`                                                                                                                                                                                                                                                                              | `editorGitBranch`, then explicitly configured shared `gitBranch` / `git`; never the generated Footer branch default                                                           |
 | `editor`           | `accent`, `border`, `prompt`, `rail`, `shellRail`, `model`, `provider`, `thinking`, `thinkingMinimal`, `thinkingLow`, `thinkingMedium`, `thinkingHigh`, `thinkingXhigh`, `thinkingMax`                                                                                                   | `editorAccent`, `editorBorder`, `editorPrompt`, `editorRail`, `editorShellRail`, `editorModel`, `editorProvider`, `editorThinking`, and matching `editorThinking*` level keys |
-| `userMessages`     | `accent`, `border`                                                                                                                                                                                                                                                                       | `editorAccent`, `editorBorder`                                                                                                                                                |
+| `userMessages`     | `accent`, `border`, `rail`                                                                                                                                                                                                                                                               | `editorAccent`, `editorBorder`; `rail` follows `accent`                                                                                                                       |
 | `selectorBorders`  | `border`                                                                                                                                                                                                                                                                                 | No shared raw key: defaults to theme `borderMuted` / terminal `bright-black`; never inherits `editorBorder`                                                                   |
 | `workingLine`      | `low`, `mid`, `high`                                                                                                                                                                                                                                                                     | `workingLineLow`, `workingLineMid`, `workingLineHigh`                                                                                                                         |
 | `editor`, `footer` | `prNumber`, `prUrl`, `ci`, `tokenRate`                                                                                                                                                                                                                                                   | No shared raw keys; existing neutral border/extension-status fallback                                                                                                         |
@@ -539,62 +568,63 @@ Shared aliases `cwdText → cwd` and `git → gitBranch` remain accepted. Footer
 
 Role-specific defaults and chains remain intact:
 
-- Copy-friendly Opencode prompt uses explicit prompt → configured accent → the existing theme `accent` / terminal `blue` fallback. Model's constant fallback does **not** inherit a configured accent. Minimalist retains its distinct model/thinking defaults.
-- In shell-command mode (`!` or `!!`), Opencode's left rail and model label share `shellRail` → configured `accent` → theme `bashMode` / terminal `bright-cyan`. With the `terminal` color source, adaptive borders and thinking labels in Opencode and Minimalist use that same shell style. Normal model coloring is unchanged.
-- Accent Rail uses only `rail` / `editorRail`, then warm theme `syntaxNumber` / terminal `215`; it does not inherit `accent`.
+- The prompt of copy-friendly OpenCode Outline uses explicit prompt → configured accent → the existing theme `accent` / terminal `blue` fallback. Model's constant fallback does **not** inherit a configured accent. Minimalist retains its distinct model/thinking defaults.
+- In shell-command mode (`!` or `!!`), OpenCode Outline's left rail and model label share `shellRail` → configured `accent` → theme `bashMode` / terminal `bright-cyan`. With the `terminal` color source, adaptive borders and thinking labels in OpenCode Outline and Minimalist use that same shell style. Normal model coloring is unchanged.
+- Accent Rail and Double rail use only `rail` / `editorRail`, then warm theme `syntaxNumber` / terminal `215`; they do not inherit `accent`. In shell-command mode Double rail takes `shellRail` → theme `bashMode` / terminal `bright-cyan`; Accent Rail keeps its color.
+- Hatched header and Compact messages draw their rail in `components.userMessages.colors.rail`, then the messages' `accent`. The rails of OpenCode and OpenCode Outline follow `accent` alone.
 - Minimalist branch defaults to theme `bold syntaxKeyword` / terminal `bold blue` when no local or explicit shared branch style exists.
 - Minimalist's built-in `Cache NN%` label and `$cache_hit` use Editor `cacheHit` → optional shared `colors.cacheHit` → Editor `contextNormal` (local, then shared/default). The normal tier stays stable even at warning/error context usage. Configure it through `/zentui` → Editor → **Color overrides** → `cacheHit`; **Reset / inherit** resumes the chain. The selected Editor color source applies throughout; no cache-hit palette is generated or saved, and other owners are unchanged.
 - Thinking levels use their level key then generic `thinking`; Max uses `thinkingMax → thinkingXhigh → thinking`. Static metadata uses that configured level style; adaptive borders and their thinking-level labels share the same adaptive color, and theme-adaptive borders still defer to Pi's thinking-border callback. With the `terminal` source, active levels without a configured style use the built-in level palette; other active levels such as OMP `persistent` use `bold yellow`.
 - Working-line defaults remain theme `dim`, `muted`, `bold accent`, or terminal `bright-black`, `cyan`, `bold cyan`. Both animated rows and summaries consume local overrides. New persisted Turn summaries snapshot the effective high style; when no safe SGR prefix exists (including an unstyled high override), they retain the safe bold-cyan substitute. Existing persisted summaries keep their recorded style; legacy version-1 summaries use current high styling.
-- `components.editor.rail` and `components.userMessages.rail` own the vertical rail glyph of their own surface; neither owner rewrites the other. See [Rail glyphs](#rail-glyphs).
+- The rail icon belongs to each style as `styles.<style>.railGlyph`. See [Rail glyphs](#rail-glyphs).
 
 ## Rail glyphs
 
-The vertical rail drawn beside the editor input and beside previous user messages is a configurable character. Each owner keeps its own choice, so changing one never rewrites the other.
+Each style that draws a rail has an icon of its own, so choosing one leaves every other style alone:
 
-| Owner         | Key                                 | Applies to                                                                 |
-| ------------- | ----------------------------------- | -------------------------------------------------------------------------- |
-| Editor        | `components.editor.rail`            | Editor styles that draw a rail (Opencode, Accent Rail), in every icon mode |
-| Editor        | `components.editor.asciiRail`       | Overrides the same rail while the effective icon mode is `ascii`           |
-| User messages | `components.userMessages.rail`      | `framed` and `compact` previous-message styles, in every icon mode         |
-| User messages | `components.userMessages.asciiRail` | Overrides the same rail while the effective icon mode is `ascii`           |
+| Surface       | Styles                       | Default             | ASCII icon mode |
+| ------------- | ---------------------------- | ------------------- | --------------- |
+| Editor        | `accent-rail`, `double-rail` | `▍`                 | ASCII pipe      |
+| User messages | `hatched`, `compact`         | `▍`                 | ASCII pipe      |
+| Editor        | `opencode`                   | shared `icons.rail` | shared          |
+| User messages | `framed`                     | shared `icons.rail` | shared          |
 
 ```json
 {
 	"components": {
-		"editor": { "rail": "┃", "asciiRail": "|" },
-		"userMessages": { "rail": "▌", "asciiRail": "|" }
+		"editor": { "styles": { "double-rail": { "railGlyph": "┃" } } },
+		"userMessages": { "styles": { "compact": { "railGlyph": "▌" } } }
 	}
 }
 ```
 
-Common glyphs are `│` (light vertical), `┃` (heavy vertical), `▎` (left one-quarter block), `▌` (left half block), and `|` (ASCII pipe). Block glyphs fill the whole cell, so they keep the rail connected between rows in terminals that draw thin box characters shorter than the line box.
+`/zentui` changes `railGlyph` of the selected style as **Rail icon**; **Default** removes it. It applies in every icon mode.
 
-A configured glyph must occupy exactly one terminal cell. Terminal control sequences are stripped, surrounding whitespace is ignored, longer values are cut to their first cell, and values that cannot be drawn as one cell (wide characters, empty or blank strings) are ignored so the owner's default is used instead of breaking the layout.
+Common glyphs are `│` (light vertical), `┃` (heavy vertical), `▎`, `▍` and `▌` (left quarter, three-eighths and half block), and `|` (ASCII pipe). Block glyphs fill the whole height of the cell, so they keep the rail connected between rows in terminals that draw thin box characters shorter than the line box.
 
-`/zentui` exposes the same choices as **Rail glyph** in the Editor and User messages sections. **Default** removes the override and resumes inheritance. The settings control writes both the Nerd and ASCII variants, so the chosen glyph is used in every icon mode.
+A glyph must occupy exactly one terminal cell. Terminal control sequences are stripped, surrounding whitespace is ignored, longer values are cut to their first cell, and values that cannot be drawn as one cell (wide characters, empty or blank strings) are ignored.
 
-Each owner has one canonical rail plus an optional ASCII-icon-mode override, mirroring the Accent Rail style's own `rail` / `asciiRail` pair: `rail` applies in every icon mode, and `asciiRail` replaces it while the effective icon mode is `ascii`. An explicit choice therefore keeps working on terminals that the `auto` icon mode resolves to ASCII; set `asciiRail` as well when the ASCII mode needs a different glyph.
+Older keys still work for styles without a `railGlyph`:
 
-Unset keys inherit, in this order:
+- `components.editor.rail` and `components.userMessages.rail` cover all styles of their surface that draw a rail. `asciiRail` beside them replaces them while the effective icon mode is `ascii`. `/zentui` stores `"railGlyph": "default"` when you return a style to its default while one of these or the next keys are set, so the style ignores them.
+- `components.editor.styles["accent-rail"].rail` and its `asciiRail` come next. A saved `"rail": "▎"` counts as not chosen: it was the default, and every editor change used to save it. Set `railGlyph` to have that icon. Unlike the other keys, these keep leading spaces, so a blank value hides the rail.
+- A customized `icons.rail` also covers `compact`.
 
-- Editor, Opencode style: the canonical glyph, then the shared `icons.rail`.
-- Editor, Accent Rail style: the canonical glyph, then the style's own `components.editor.styles["accent-rail"].rail` (its `asciiRail` in ASCII icon mode), then that style's built-in default (`▎`, or `|` in ASCII icon mode).
-- User messages: the canonical glyph, then the shared `icons.rail`.
-
-`icons.rail` stays a shared historical fallback for both owners; it is not a per-component setting. Prefer the owner keys above when only one surface should change. The new keys are absent from the default configuration.
-
-Minimalist draws a full box frame rather than a rail, so the rail keys leave its border untouched. The `opencode-copy-friendly` editor style draws no rail column either. `framed-copy-friendly` and `labeled` messages draw a box as well and keep their own borders.
+The `opencode-filled` styles have their own `rail` choice and ignore all of these. The other styles draw no rail.
 
 ## Editor styles
 
 ### Accent Rail
 
-Set `components.editor.style` to `accent-rail` or select **Accent Rail** in `/zentui`. Each input row uses its style-owned `rail` glyph (`▎`, or `asciiRail` in ASCII mode), one blank cell before text, and Pi's neutral filled surface. A configured `components.editor.rail` overrides the style-owned glyph for every editor style that draws a rail; `components.editor.asciiRail` replaces it in ASCII icon mode. By default it has no prompt glyph, metadata, enclosing border, or blank chrome row. Opt-in eligible Codex quota is the sole metadata exception, adding a separate row beneath input when it fits. Viewport counts appear only while content is clipped.
+Set `components.editor.style` to `accent-rail` or select **Accent Rail** in `/zentui`. Each input row has the style's [rail icon](#rail-glyphs), one blank cell before text, and Pi's neutral filled surface. By default it has no prompt glyph, metadata, enclosing border, or blank chrome row. Opt-in eligible Codex quota is the sole metadata exception, adding a separate row beneath input when it fits. Viewport counts appear only while content is clipped.
 
 Known autocomplete rows retain Pi's native text, descriptions, and scrolling on the same full-width surface. The selected native `→` becomes the configured rail without replacing Pi's selected-text color. Ambiguous third-party editor layouts fail open using already-rendered native rows.
 
 `transparent` defaults to `false`. In `/zentui editor`, select **Editor style → Accent Rail**, then **Editor background → transparent** directly below it. Choose **filled** to restore Zentui's background. The control changes only `components.editor.styles.accent-rail.transparent`, removing Zentui-owned input and autocomplete backgrounds while preserving geometry, rail/text colors, and native selection backgrounds. It is also available as a saved preference while Editor is disabled. The rail and gap are rendered decoration, not underlying prompt text; terminal drag or rectangular selection can still include them.
+
+### Double rail
+
+`double-rail` is Accent Rail with the same rail again at the right end of each row. It shows no metadata either; opt-in Codex quota and the counts of hidden rows work as in Accent Rail. The rails turn to `shellRail` in shell mode. The completion menu opens below the rails, on the terminal's own background. There is no transparent variant.
 
 ### Minimalist
 
@@ -715,8 +745,7 @@ pi.events.emit("zentui:variable", { key, text: undefined });
 Zentui adds `version: 1` and `supported: true` to a mutable probe. Optional
 `key` tests demand for that particular publication; without it, `active`
 reports whether any custom value is demanded. Active requires the current TUI
-session and either an owned, enabled, safely decorated Minimalist/Opencode
-editor with a referencing alias or aggregate, or an owned Starship Footer with
+session and either an owned, enabled, safely decorated editor other than Accent Rail and Double rail with a referencing alias or aggregate, or an owned Starship Footer with
 a referencing alias in its wide or responsive compact template. Availability
 is the union of independently owned consumers: disabling Editor never drops a
 value still demanded by Footer. It is not a guarantee of visibility at the
@@ -735,28 +764,103 @@ republish after reactivation. Publishers own their refresh resources, data
 freshness, and stale markers. Zentui neither fetches account data nor persists
 these values. Working-line protocol v1 remains unchanged.
 
-### Opencode completion menu
+### OpenCode and OpenCode Outline
 
-Both Opencode variants default to `completionMenu: "palette"` and can be configured independently. The transparent palette keeps captured native rows and embedded backgrounds, removes only a recognized selected `→` while preserving native emphasis, omits a narrowly recognized trailing count row such as `(1/47)`, fills available width without adding a background, and adds a bottom separator plus `↑↓ Navigate   Enter Use   Esc Close`.
+`/zentui` shows two OpenCode looks, for the Editor and for messages:
 
-It intentionally has no results header, range, category column, selected background, or side borders because Pi does not expose that structured data through a stable public API. Set a variant to `"native"` to preserve Pi's trailing rows byte-for-byte. Copy-friendly users who prioritize rectangular selection may prefer Native.
+| Name             | Editor style                         | Message style                    | Copy-friendly                                             |
+| ---------------- | ------------------------------------ | -------------------------------- | --------------------------------------------------------- |
+| OpenCode         | `opencode-filled`                    | `opencode-filled`                | Its own `copyFriendly` option                             |
+| OpenCode Outline | `opencode`, `opencode-copy-friendly` | `framed`, `framed-copy-friendly` | The second id; the **Copy-friendly** switch picks between |
+
+OpenCode is a filled panel with a rail, like OpenCode itself. Its options belong to one surface each, so the Editor and messages can differ:
+
+```json
+{
+	"components": {
+		"editor": {
+			"style": "opencode-filled",
+			"styles": { "opencode-filled": { "copyFriendly": false, "rail": "thin" } }
+		},
+		"userMessages": {
+			"style": "opencode-filled",
+			"styles": { "opencode-filled": { "copyFriendly": false, "rail": "solid" } }
+		}
+	}
+}
+```
+
+- `rail`: `thin` (`┃`, OpenCode's own) or `solid` (`▐`). It follows `accent`, not the shared rail glyph. Explicit ASCII icon mode draws `|`.
+- `copyFriendly: true` leaves out the rail and keeps two empty columns on both sides.
+- The Editor uses Pi's `selectedBg` as its fill, messages use `userMessageBg`. A theme without a color for them gets no half-row edge below the Editor. The selected menu row is a little lighter or darker than the Editor.
+- The completion menu opens above the draft and has no `completionMenu` choice.
+- In shell mode the rail and a **Shell** label take `shellRail`, purple by default. The label replaces the bottom left position.
+- `↑ n more` and `↓ n more` appear in the empty rows around the draft.
+
+### Slab, Flex and Chips
+
+Three filled panels without a rail. They differ in where the details are:
+
+- `slab`: in a strip of a stronger color below the draft.
+- `flex`: beside the draft while it fits on one line. A longer draft, a scrolled one or the completion menu opens a strip like Slab's.
+- `chips`: each on a small label of its own below the draft, and in a row above it once you fill the top positions. Each variable is one chip with the words or units written beside it, such as `$output_tokens↓`. A `( ... )` group is one chip.
+
+```text
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄   Slab
+  Fix the build
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+  sonnet-5.6  high  Anthropic            41.2%/200k  $0.42
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄   Flex
+  Fix the build                        sonnet-5.6  high  41%
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+```
+
+- The panel uses Pi's `selectedBg`, like the Slab message. The strip, the chips and the selected menu row are a little lighter or darker than that. A theme that leaves them to the terminal gets a thin line above and below the panel instead.
+- The completion menu opens inside the panel, below the draft, and has no `completionMenu` choice.
+- In shell mode a **Shell** label in `shellRail` joins the details.
+- `↑ 12 ↓ 3 more` joins the details while part of the draft is out of view, or stays away when there is no room for it.
+- Folder, branch, Git status, cost and duration take the same colors as in the Footer. Editor color overrides win.
+
+### OpenCode Outline completion menu
+
+Both variants default to `completionMenu: "palette"` and can be configured independently. The transparent palette keeps captured native rows and embedded backgrounds, removes only a recognized selected `→` while preserving native emphasis, omits a narrowly recognized trailing count row such as `(1/47)`, fills available width without adding a background, and adds a bottom separator plus `↑↓ Navigate   Enter Use   Esc Close`.
+
+It intentionally has no results header, range, category column, selected background, or side borders because Pi does not expose that structured data through a stable public API. Set a variant to `"native"` to preserve Pi's trailing rows, moved only by your editor padding. Copy-friendly users who prioritize rectangular selection may prefer Native.
 
 If autocomplete capture or frame provenance is ambiguous, Zentui returns the same native rows without rendering the editor again. Accent Rail and framed styles may therefore retain their reduced probe width on this rare fail-open path. Selected prefixes and trailing counts are rewritten only when they match narrow native patterns; unrecognized forms remain visible.
 
-Tip: with `opencode-copy-friendly`, set Pi's `editorPaddingX` to `1` for a small left gutter without copying a rail.
+### Live Markdown
 
-### Editor metadata format
+`components.editor.liveMarkdown` colors the Markdown of your draft while you type, in every editor style. It is off by default:
 
-Each Opencode variant owns an independent `metadataFormat`:
+```json
+{ "components": { "editor": { "liveMarkdown": true } } }
+```
 
-Both support `$join_sep` / `${join_sep}` to join populated fields with neutral
-border-styled `·`, for example `$model$join_sep$provider$join_sep$thinking`.
-Missing middle fields leave exactly one separator; single fields have none.
-Do not pad the marker: it owns its spaces. Joins are local to groups and never
-cross `$fill` zones. Legacy `$sep` / `$separator` still render empty in Opencode.
-See [shared conditional-joining semantics](./footer-format.md#conditional-joining).
-The marker is reserved (not a custom alias or data demand), requires a supporting
-version, and does not rewrite defaults, saved templates, or other components.
+- It styles headings, `**bold**`, `*italic*`, `` `code` ``, fenced code, list markers, quotes and `@files`, and dims the characters that mark them.
+- It adds only colors, bold and italic. The characters, line breaks and what you send stay the same.
+- The colors are Pi's own Markdown colors, as in messages, whatever the Editor's color source is.
+- Shell mode (`!` and `!!`, on OMP also `$`), drafts over 50,000 characters and text that already has a look, such as OMP's paste chips, stay as they are. So do lines over 2,000 characters outside code blocks.
+- On OMP, where each colored word slows typing a little, a long draft full of Markdown is colored in larger parts, which can cover the look of a paste chip inside them. With even more Markdown it stays plain.
+
+### Editor padding
+
+Pi's `editorPaddingX` moves the draft, the metadata row and the completion menu together, with the same space on the right. At `0` they line up with each other and, in `opencode-copy-friendly`, with messages and the Footer at column one; `0` and `1` therefore look the same there. An `editorPrompt` icon keeps its own two columns.
+
+### Editor metadata positions
+
+Every style except Accent Rail and Double rail has positions for its metadata, with the same six names as in Minimalist:
+
+| Style            | Top positions                               | Bottom positions                                                                                 |
+| ---------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| OpenCode Outline | In the top border                           | Metadata row                                                                                     |
+| OpenCode, Chips  | A row above the draft, only when it has any | Row below the draft                                                                              |
+| Slab             | None                                        | The strip                                                                                        |
+| Flex             | None                                        | `bottomRight` beside a one-line draft or in the strip; the other two only once the strip is open |
+
+Edit them in `/zentui` → **Editor** → **Metadata templates**, or as `formats` in the config:
 
 ```json
 {
@@ -764,10 +868,11 @@ version, and does not rewrite defaults, saved templates, or other components.
 		"editor": {
 			"styles": {
 				"opencode": {
-					"metadataFormat": "$model_name ($model_id)( · $provider)( · $thinking)( · $session_name)"
-				},
-				"opencode-copy-friendly": {
-					"metadataFormat": "$model( · $provider)"
+					"formats": {
+						"topLeft": "$cwd( · $git_branch $git_status)",
+						"topRight": "$context",
+						"bottomRight": "$cost"
+					}
 				}
 			}
 		}
@@ -775,41 +880,71 @@ version, and does not rewrite defaults, saved templates, or other components.
 }
 ```
 
-The syntax supports `$variable`, `${variable}`, literal text, spaces, conditional groups `( ... )` that disappear when every variable inside is empty, and the Footer's top-level `$fill` grammar. With no fill, metadata keeps its existing left-aligned layout. One fill creates left/right zones; two fills create left/middle/right zones; additional fills are ignored. For example:
+- Each style saves its own under its id. The two Outline variants share theirs, so switching to copy-friendly keeps them.
+- A missing position keeps its default, listed below; the others start empty. An empty string hides a position.
+- The Working line takes the top left and middle while it runs in the border. The top right stays if it fits.
+- When space runs out the middle goes first. Then custom values, quota and the least important details go one by one: name, tokens and cache hits, folder, provider, Git, cost, thinking level, context. The model stays longest.
 
-```text
-$model( · $provider)$fill($session_name)$fill($context · $tokens · $cache_hit)
+| Style                      | Default                                                                                 |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| OpenCode, OpenCode Outline | `bottomLeft`: `$model( $provider)( · $thinking)( · $fast_mode)( · $codex_quota)`        |
+| Slab                       | `bottomLeft`: `$model(  $thinking)(  $provider)(  $fast_mode)(  $codex_quota)`          |
+|                            | `bottomRight`: `$context(  $cost)`                                                      |
+| Flex                       | `bottomRight`: `$model(  $thinking)(  $fast_mode)(  $codex_quota)(  $context_percent)`  |
+| Chips                      | `bottomLeft`: `$model $thinking $cwd ($git_branch $git_status) $fast_mode $codex_quota` |
+|                            | `bottomRight`: `$context_percent $cost`                                                 |
+
+The syntax supports `$variable`, `${variable}`, literal text, spaces and conditional groups `( ... )` that disappear when every variable inside is empty. `$join_sep` joins populated fields with a gray `·`, for example `$model$join_sep$provider$join_sep$thinking`; it brings its own spaces, stays inside its group and never crosses positions. `$sep` / `$separator` render empty; write the spaces you want instead. In Chips both, outside a group, end one chip and start the next without a dot. See [conditional joining](./footer-format.md#conditional-joining).
+
+| Token                             | Renders                                                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `$model`                          | label selected by `components.editor.modelLabel`                                                                    |
+| `$model_id`                       | active Pi model ID                                                                                                  |
+| `$model_name`                     | display name; empty when unset                                                                                      |
+| `$provider`                       | formatted provider label                                                                                            |
+| `$thinking`                       | current level; empty when `off`                                                                                     |
+| `$fast_mode`                      | OMP's supported `fast` or `ultrafast` selection; empty when off, unsupported, or running Pi                         |
+| `$session_name`                   | current Pi session name; empty when unnamed                                                                         |
+| `$context`                        | current context usage and window, for example `26.8%/272k`                                                          |
+| `$context_percent`                | context usage alone, for example `27%`; also in Minimalist                                                          |
+| `$tokens`                         | cumulative session input/output tokens only, for example `↑76k ↓1.6k`                                               |
+| `$input_tokens`, `$output_tokens` | the two counts separately                                                                                           |
+| `$cache_hit`                      | latest assistant prompt cache-hit rate to one decimal; `0.0%` when unavailable                                      |
+| `$cost`                           | session cost                                                                                                        |
+| `$cwd`                            | working directory, last two folders                                                                                 |
+| `$git_branch`, `$git_status`      | branch, and `*` `↑2` `↓1` for changes, commits ahead and behind                                                     |
+| `$turn_duration`                  | duration of the current or last turn (Pi only)                                                                      |
+| `$codex_quota`                    | remaining 5-hour/weekly account quota; requires Editor quota consent and active `openai-codex` or official `openai` |
+| `$extensions`                     | published custom values that have no alias                                                                          |
+| `$join_sep`                       | conditional join with a gray `·`                                                                                    |
+
+Zentui reads Git, context and usage only while a visible template refers to them. `$context` follows the live response on the existing 250 ms render cadence; `$tokens` and `$cache_hit` update when the session does.
+
+#### `metadataFormat`
+
+The older `metadataFormat` still works and is read as the three bottom positions: one top-level `$fill` splits it into left and right, two into left, middle and right. A saved position wins over its part of `metadataFormat`.
+
+```json
+{ "metadataFormat": "$model( · $provider)$fill($session_name)$fill($context · $tokens)" }
 ```
 
-The configured right zone and Pi's operational right status are right-aligned together, with the operational status kept first when space is limited. Configured left content is kept next, then configured right content. The middle zone is centered within the remaining gap between those sides, not at the terminal's absolute center, and is omitted completely if it cannot fit with one-cell separation. Narrow layouts truncate configured left/right content without an ellipsis. `$fill` inside a conditional group remains non-structural and renders empty.
+Missing or empty values use the default above. So does a saved copy of the previous defaults, because every editor change used to store it. Copy-friendly uses its own customized format, otherwise the one from `opencode`. This option is JSON-only; `/zentui format` controls the Footer.
 
-| Token           | Renders                                                                                                             |
-| --------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `$model`        | label selected by `components.editor.modelLabel`                                                                    |
-| `$model_id`     | active Pi model ID                                                                                                  |
-| `$model_name`   | display name; empty when unset                                                                                      |
-| `$provider`     | formatted provider label                                                                                            |
-| `$thinking`     | current level; empty when `off`                                                                                     |
-| `$fast_mode`    | OMP's supported `fast` or `ultrafast` selection; empty when off, unsupported, or running Pi                         |
-| `$session_name` | current Pi session name; empty when unnamed                                                                         |
-| `$context`      | compact current context usage and window, for example `26.8%/272k`                                                  |
-| `$tokens`       | cumulative session input/output tokens only, for example `↑76k ↓1.6k`                                               |
-| `$cache_hit`    | latest assistant prompt cache-hit rate to one decimal; `0.0%` when unavailable                                      |
-| `$codex_quota`  | remaining 5-hour/weekly account quota; requires Editor quota consent and active `openai-codex` or official `openai` |
-| `$join_sep`     | conditional join with neutral border-styled `·`                                                                     |
+### Custom values in editor metadata
 
-`$context` uses Pi's current context snapshot and the live assistant context override, refreshing on the existing 250 ms streaming render cadence. `$tokens` and `$cache_hit` use authoritative persisted session snapshots, so they update at normal session synchronization boundaries rather than estimating in-progress totals. These variables are independent of Footer visibility, style, color source, and configuration.
-
-### Custom values in Opencode metadata
-
-Both Opencode styles can reference the same event-bus values used by Minimalist.
-Each style has independent `variables` and `extensionColorMode` settings:
+These styles can reference the same event-bus values used by Minimalist.
+OpenCode, Slab, Flex and Chips each read only their own `variables` and `extensionColorMode`. The copy-friendly Outline
+also uses those of `opencode` unless it sets its own:
 
 ```json
 {
 	"components": {
 		"editor": {
 			"styles": {
+				"opencode-filled": {
+					"variables": { "quota": "@scope/usage:quota" },
+					"formats": { "bottomRight": "$quota" }
+				},
 				"opencode": {
 					"variables": { "quota": "@scope/usage:quota" },
 					"metadataFormat": "$model( · $quota)$fill($session_name)",
@@ -825,8 +960,8 @@ Each style has independent `variables` and `extensionColorMode` settings:
 }
 ```
 
-Aliases and these formats are JSON-only for Opencode; Minimalist's settings
-controls still edit only Minimalist. Missing color mode means Original; Zentui
+Aliases are JSON-only here. An alias keeps winning over a built-in name added later, such as
+`$cost`. Missing color mode means Original; Zentui
 uses Editor's color source and the historical extension-status fallback style.
 Custom values yield whole before built-in metadata when the row cannot fit.
 No value is automatically appended to an explicit format. Enabling/disabling
@@ -842,17 +977,27 @@ statuses, not this new variable registry. Removing an alias/format reference
 releases only that consumer's demand; values survive while any other owned
 consumer still references them.
 
-Model variables use Editor `colors.model` (legacy `editorModel`), provider uses `colors.provider` (legacy `editorProvider`), and static thinking metadata uses the matching Editor level style. Adaptive borders and their thinking labels share the adaptive theme or terminal color, including the terminal shell color in shell-command mode. Literal text, session name, and usage metadata use the neutral editor-border theme style. ANSI/VT sequences, controls, and line-breaking whitespace are sanitized without collapsing ordinary spaces.
+Model variables use Editor `colors.model` (legacy `editorModel`), provider uses `colors.provider` (legacy `editorProvider`, gray by default), and thinking uses the matching Editor level style (bold orange by default). With an adaptive border, the thinking label of OpenCode Outline and Minimalist takes the border's color instead, including the terminal shell color in shell-command mode. `$cwd`, `$git_branch`, `$git_status`, `$cost` and `$turn_duration` use the Editor's own `cwd`, `gitBranch`, `gitStatus`, `cost` and `sessionDuration` colors when set (without one, ahead is `success` and behind is `error` in the OpenCode styles); Slab, Flex and Chips otherwise use the shared ones, and OpenCode gray. `$context` and `$context_percent` are gray, then use `contextWarning` from 70% and `contextError` from 90%, like Minimalist. Everything else is gray. ANSI/VT sequences, controls, and line-breaking whitespace are sanitized without collapsing ordinary spaces.
 
-Missing, non-string, or empty values use `$model  $provider(  $thinking)(  $fast_mode)(  $codex_quota)`, with identical Pi spacing while the optional values are empty. OMP's current per-family service tier is checked against the active model's capabilities each render, so `/fast` and model changes do not leave stale indicators. Saved nonempty templates are not rewritten; add `( · $fast_mode)` explicitly to opt in. A non-empty format that resolves to no metadata preserves the normal blank spacer and metadata rows. This option is JSON-only; `/zentui format` controls the Footer.
+OMP's current per-family service tier is checked against the active model's capabilities each render, so `/fast` and model changes do not leave stale indicators. A row whose templates show nothing stays as a blank row.
 
 ## User-message styles
 
+- `opencode-filled` is a filled panel with a rail and the time at the end of the first line. Copy-friendly drops the rail and moves the time to the empty row above. See [OpenCode and OpenCode Outline](#opencode-and-opencode-outline).
 - `framed` preserves a full-width bordered box with an accent rail.
 - `framed-copy-friendly` keeps full-width horizontal borders and spacer rows, removes the copied rail, and retains a one-cell leading gutter.
+- `slab` is a filled panel without a rail that starts and ends half a row beside its text, like the Slab editor.
+- `folder` is a filled panel below a `You` tab in the accent color and a tab with the time.
+- `hatched` has a `USER` badge and a `╱` strip in the border color above text beside a rail.
+- `messenger` is a bubble at the right, as wide as its text needs, up to 78% of the terminal and 88 columns. A line, `You` and the time stand above it.
 - `compact` uses only an accent rail with no surrounding border or padding rows.
 - `labeled` uses a rounded box with fixed label `User`.
-- The rail of `framed` and `compact` follows `components.userMessages.rail` (or `asciiRail` in ASCII mode) and is independent of the editor rail.
+- `framed`, `hatched` and `compact` each have their own [rail icon](#rail-glyphs), independent of the Editor.
+- Every style shows the time: at the end of the first text line (`opencode-filled`, `slab`, `compact`), in the top line (`framed`, `framed-copy-friendly`, `labeled`), at the end of the strip (`hatched`), in its tab (`folder`) or beside the name (`messenger`). It is left out when the terminal is too narrow for it.
+- `slab` takes all its colors from Pi's theme, so the color source and the message colors do not change it.
+- `opencode-filled` uses Pi's `userMessageBg`. The other fills are Pi's `selectedBg`, as in the Slab editor, and the time tab of `folder` is a little lighter or darker than that.
+- `slab` has a `padded` option (**Padding** in `/zentui`): `components.userMessages.styles.slab.padded: true` draws an empty row above and below the text, as Pi's own messages have, instead of half ones.
+- The time is the one Pi stored with the message, or when a new message was sent. A new message sent while User messages were disabled, and hosts that store no time, show none.
 - Disabling styling delegates to Pi's native renderer; native is not a style ID.
 - Zentui intentionally provides no custom `plain` style.
 
@@ -917,7 +1062,7 @@ rewrite templates.
 
 ## Live metadata
 
-Minimalist's six slots, both Opencode metadata formats, and Starship wide and
+Minimalist's six slots, the metadata positions of the other styles that have them, and Starship wide and
 responsive compact templates support these explicit opt-in references:
 
 | Variable                | Pi                                                                                                      |
@@ -1194,7 +1339,7 @@ modal editors such as [`pi-vim`](https://github.com/lajarre/pi-vim) to keep thei
 while Zentui renders any of its Editor styles. Load `pi-vim` before `pi-zentui`; `pi-vim` does not
 wrap an existing editor factory, so the reverse order replaces Zentui's Editor.
 
-Opencode, copy-friendly, and Accent Rail show the recognized mode beside their metadata. Pending
+Every style except Minimalist shows the recognized mode. Pending
 commands (`2d_`, `:w_`) are not repeated. Labels sharing a scroll indicator or the slash-command
 menu keep the Zentui style and viewport counts. Unknown or malformed predecessor frames fail open
 and remain untouched rather than being parsed as native editor chrome.
@@ -1243,7 +1388,7 @@ entry as Normal, so this value never shows `EX`.
 
 ## Oh My Pi compatibility
 
-OMP 19.2+ loads `omp.ts`, which registers one composer shape named **Zentui** through OMP's public `registerComposerShape()` API and selects it with `ctx.ui.composer.setShape()` while `components.editor.enabled` is true. The shape paints the configured Editor style (Opencode, Opencode copy-friendly, Accent Rail, Minimalist) with the same frame renderers Pi uses. OMP owns the input rows, cursor, autocomplete and selection.
+OMP 19.2+ loads `omp.ts`, which registers one composer shape named **Zentui** through OMP's public `registerComposerShape()` API and selects it with `ctx.ui.composer.setShape()` while `components.editor.enabled` is true. The shape paints any configured Editor style with the same frame renderers Pi uses. OMP owns the input rows, cursor, autocomplete and selection.
 
 The Footer is separate from the Editor. OMP ignores `ctx.ui.setFooter()`, so `starship` draws the shared footer in a keyed `ctx.ui.setWidget()` widget below the composer. OMP attaches its own status line to the composer, which gives these combinations:
 
@@ -1257,15 +1402,15 @@ When `composer.shape` in OMP's own settings is `claude`, `pi`, `borderless`, `ru
 
 `npm run omp:dev` launches with only this extension; `npm run omp:install-local` links the checkout with `omp plugin link`. The OMP entry does not import pi-tui; width helpers come from `@oh-my-pi/pi-tui` through `extensions/zentui/text-width-omp.ts`, and Pi registers its own through `text-width-pi.ts`.
 
-`/zentui` in OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden` and `preset <opencode|opencode-copy-friendly|rail|minimalist>`. The interactive settings panel is Pi-only; edit `zentui.json` for other options.
+`/zentui` in OMP supports `editor enable|disable|toggle`, `footer native|starship|hidden` and `preset <id>`. The interactive settings panel is Pi-only; edit `zentui.json` for other options, such as `liveMarkdown`, and restart OMP.
 
-| Surface          | OMP behavior                                                                                                                                                                                                                                                                                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Editor           | All four styles. For Opencode styles and Minimalist, adaptive border mode follows OMP's composer state with the `theme` color source and Zentui's thinking/shell palette with `terminal`; Accent Rail has no adaptive border. Polished styles have no blank row above the input, no viewport indicators, and Minimalist loses one content column. Accent Rail has no quota row. |
-| Fast mode        | `$fast_mode` is `fast` for supported priority service and `ultrafast` for supported OpenAI ultrafast service.                                                                                                                                                                                                                                                                   |
-| Editor metadata  | Model, provider, thinking, fast mode, session name, context, tokens, cache hit rate, cost (Minimalist), project-relative paths, and Git branch/status/ahead/behind. Custom variables, `$codex_quota`, PR/CI and `$token_rate` are Pi-only.                                                                                                                                      |
-| Footer           | Starship wide and compact layouts, with their segments, colors and formats. Custom variables, extension statuses, `$codex_quota`, PR/CI, `$token_rate` and `$auto_compaction` are Pi-only and render empty.                                                                                                                                                                     |
-| Other components | User messages, Thinking, Working line, Tool display, and selector borders are not applied on OMP; their saved values are left untouched.                                                                                                                                                                                                                                        |
+| Surface          | OMP behavior                                                                                                                                                                                                                                                                                                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Editor           | All styles. Adaptive borders follow OMP's composer state with the `theme` color source, and Zentui's thinking and shell colors with `terminal`. Polished styles have no blank row above the input, no viewport indicators, and Minimalist loses one content column. Accent Rail and Double rail have no quota row. [Live Markdown](#live-markdown) works. |
+| Fast mode        | `$fast_mode` is `fast` for supported priority service and `ultrafast` for supported OpenAI ultrafast service.                                                                                                                                                                                                                                             |
+| Editor metadata  | Model, provider, thinking, fast mode, session name, context, tokens, cache hit rate, cost, folder, and Git branch/status/ahead/behind. Custom variables, `$codex_quota`, `$turn_duration`, PR/CI and `$token_rate` are Pi-only.                                                                                                                           |
+| Footer           | Starship wide and compact layouts, with their segments, colors and formats. Custom variables, extension statuses, `$codex_quota`, PR/CI, `$token_rate` and `$auto_compaction` are Pi-only and render empty.                                                                                                                                               |
+| Other components | User messages, Thinking, Working line, Tool display, and selector borders are not applied on OMP; their saved values are left untouched.                                                                                                                                                                                                                  |
 
 ## Compatibility and migration
 

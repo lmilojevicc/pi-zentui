@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
 	mergeConfig,
 	type PolishedTuiConfig,
+	USER_MESSAGE_STYLES,
 	type UserMessageStyle,
 } from "../extensions/zentui/config";
 import {
@@ -15,8 +16,6 @@ import {
 	renderUserMessageStyle,
 	userMessageStyleCacheKey,
 } from "../extensions/zentui/user-message-styles";
-
-const userMessageStyles = ["framed", "framed-copy-friendly", "compact", "labeled"] as const;
 
 function config(style: UserMessageStyle): PolishedTuiConfig {
 	const value = mergeConfig({ icons: { mode: "nerd" } }, {});
@@ -36,10 +35,12 @@ function ansiTheme(): Theme {
 	return {
 		fg: (_color: string, text: string) => `\x1b[34m${text}\x1b[0m`,
 		bold: (text: string) => `\x1b[1m${text}\x1b[0m`,
+		bg: (_color: string, text: string) => `\x1b[48;5;235m${text}\x1b[49m`,
+		getBgAnsi: () => "\x1b[48;5;235m",
 		italic: (text: string) => text,
 		underline: (text: string) => text,
 		strikethrough: (text: string) => text,
-	} as Theme;
+	} as unknown as Theme;
 }
 
 describe("pure user-message styles", () => {
@@ -74,7 +75,7 @@ describe("pure user-message styles", () => {
 
 	it("renders compact multiline and blank Markdown rows with an unpadded rail", () => {
 		const lines = render("compact", "First\n\nFinal", 16);
-		expect(lines).toEqual(["│ First", "│ ", "│ Final"]);
+		expect(lines).toEqual(["▍ First", "▍ ", "▍ Final"]);
 		expect(lines.every((line) => !line.endsWith("  "))).toBe(true);
 	});
 
@@ -88,7 +89,7 @@ describe("pure user-message styles", () => {
 	});
 
 	it("preserves Markdown rendering across all styles", () => {
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			const output = plain(
 				render(style, "**bold**\n\n- item\n\n> quote\n\n```ts\ncode\n```", 40).join("\n"),
 			);
@@ -102,7 +103,7 @@ describe("pure user-message styles", () => {
 
 	it("degrades atomically at compact and labeled narrow thresholds", () => {
 		expect(render("compact", "界a", 2)).toEqual(["界", "a"]);
-		expect(render("compact", "abc", 3)[0]).toBe("│ a");
+		expect(render("compact", "abc", 3)[0]).toBe("▍ a");
 		for (const width of [3, 4, 5, 6, 7, 8]) {
 			const lines = render("labeled", "abc", width);
 			const body = lines.slice(1, -1);
@@ -121,7 +122,7 @@ describe("pure user-message styles", () => {
 	});
 
 	it("returns a marker-safe row at non-positive widths and clamps ANSI/wide Unicode", () => {
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			expect(render(style, "hello", 0)).toEqual([""]);
 			for (let width = 1; width <= 24; width += 1) {
 				const lines = render(style, "界🙂 \x1b[31mwide\x1b[0m", width, ansiTheme());
@@ -137,7 +138,7 @@ describe("pure user-message styles", () => {
 				throw new Error("theme failed");
 			},
 		} as unknown as Theme;
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			expect(() => render(style, "hello", 20, failingTheme)).toThrow("theme failed");
 		}
 	});
@@ -148,7 +149,7 @@ describe("pure user-message styles", () => {
 			["\x1b]8;;https://example.com\x1b\\", "\x1b]8;;\x1b\\"],
 			["\x9d8;;https://example.com\x9c", "\x9d8;;\x9c"],
 		] as const;
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			for (const [open, close] of pairs) {
 				const output = render(style, `before ${open}VISIBLE${close}\nafter`, 80).join("\n");
 				expect(output).not.toContain(open);
@@ -174,7 +175,7 @@ describe("pure user-message styles", () => {
 			`[broken](https://markdown.example/${open}VISIBLE${close}`,
 			`（https://markdown.example/${open}VISIBLE${close}）`,
 		];
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			for (const source of contexts) {
 				const output = render(style, `${source} TAIL`, 160).join("\n");
 				expect(output).not.toContain(open);
@@ -188,7 +189,7 @@ describe("pure user-message styles", () => {
 		const markdown = "[docs](https://markdown.example) <https://autolink.example>";
 		const hostile = "\x1b]52;c;c2VjcmV0\x07";
 		expect(sanitizeUserMessageSourceText(markdown)).toBe(markdown);
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			const clean = render(style, markdown, 160).join("\n");
 			const mixed = render(style, `${hostile}${markdown}`, 160).join("\n");
 			expect(mixed).toBe(clean);
@@ -210,7 +211,7 @@ describe("pure user-message styles", () => {
 			"\x1b]8;;https://first.example\x07one \x1b]8;;https://second.example\x07two\x1b]8;;\x07",
 		],
 	] as const)("strips raw %s OSC 8 streams", (_name, source) => {
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			const output = render(style, source, 80).join("\n");
 			expect(output).not.toContain("\x1b]8;");
 			expect(output).not.toContain("\x9d");
@@ -231,7 +232,7 @@ describe("pure user-message styles", () => {
 			"\x01",
 			"\x7f",
 		].join("");
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			const output = render(style, `before${hostile}after`, 80).join("\n");
 			expect(output).toContain("beforeafter");
 			expect(output).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
@@ -262,7 +263,7 @@ describe("pure user-message styles", () => {
 	});
 
 	it("uses only style-relevant cache-key inputs", () => {
-		for (const style of userMessageStyles) {
+		for (const style of USER_MESSAGE_STYLES) {
 			const base = config(style);
 			const key = userMessageStyleCacheKey(base);
 			const unrelated = structuredClone(base);
@@ -272,16 +273,20 @@ describe("pure user-message styles", () => {
 
 			const accent = structuredClone(base);
 			accent.colors.editorAccent = "red";
-			expect(userMessageStyleCacheKey(accent) === key).toBe(style === "framed-copy-friendly");
+			expect(userMessageStyleCacheKey(accent) === key).toBe(
+				style === "framed-copy-friendly" || style === "slab",
+			);
 
 			const border = structuredClone(base);
 			border.colors.editorBorder = "blue";
-			expect(userMessageStyleCacheKey(border) === key).toBe(style === "compact");
+			expect(userMessageStyleCacheKey(border) === key).toBe(
+				["opencode-filled", "slab", "folder", "compact"].includes(style),
+			);
 
 			const rail = structuredClone(base);
 			rail.icons.rail = "┃";
 			expect(userMessageStyleCacheKey(rail) === key).toBe(
-				style === "labeled" || style === "framed-copy-friendly",
+				style !== "framed" && style !== "compact",
 			);
 		}
 

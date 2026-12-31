@@ -46,6 +46,7 @@ import {
 	normalizeMinimalistVariables,
 } from "./minimalist-template.ts";
 import type { ComponentPreset } from "./presets.ts";
+import { hasSavedAccentRail } from "./rail-glyph.ts";
 import { isSupportedColorSpec } from "./style.ts";
 import { normalizeToolDisplayConfig } from "./tool-display/presets.ts";
 import type {
@@ -66,8 +67,44 @@ export type { IconMode } from "./icons.ts";
 export type ContextStyle = "text" | "gauge" | "text+gauge";
 export type SeparatorStyle = "pipe" | "dot" | "chevron" | "none";
 export type ModelLabelSource = "id" | "name";
-export type EditorStyle = "opencode" | "opencode-copy-friendly" | "accent-rail" | "minimalist";
-export type UserMessageStyle = "framed" | "framed-copy-friendly" | "compact" | "labeled";
+export const EDITOR_STYLES = [
+	"opencode-filled",
+	"opencode",
+	"opencode-copy-friendly",
+	"slab",
+	"flex",
+	"chips",
+	"accent-rail",
+	"double-rail",
+	"minimalist",
+] as const;
+export type EditorStyle = (typeof EDITOR_STYLES)[number];
+/** Filled editors with metadata positions, drawn by `panel-editor.ts`. */
+export const PANEL_EDITOR_STYLES = ["opencode-filled", "slab", "flex", "chips"] as const;
+export type PanelEditorStyle = (typeof PANEL_EDITOR_STYLES)[number];
+/** Compact rows beside a rail, without positions for metadata. */
+export function isRailEditorStyle(style: EditorStyle): style is "accent-rail" | "double-rail" {
+	return style === "accent-rail" || style === "double-rail";
+}
+/** Editors with a top border the Working line can sit in. The others are filled. */
+export function isBorderedEditorStyle(style: EditorStyle): boolean {
+	return style === "opencode" || style === "opencode-copy-friendly" || style === "minimalist";
+}
+export const USER_MESSAGE_STYLES = [
+	"opencode-filled",
+	"framed",
+	"framed-copy-friendly",
+	"slab",
+	"folder",
+	"hatched",
+	"messenger",
+	"compact",
+	"labeled",
+] as const;
+export type UserMessageStyle = (typeof USER_MESSAGE_STYLES)[number];
+/** `thin` is OpenCode's own rail; `solid` touches the panel. */
+export const OPENCODE_RAILS = ["thin", "solid"] as const;
+export type OpencodeRail = (typeof OPENCODE_RAILS)[number];
 export type SelectorBorderStyle = "zentui";
 export type FooterStyle = "native" | "starship" | "hidden";
 export type WorkingLineSpinner =
@@ -167,17 +204,42 @@ export const OPENCODE_FORMAT_VARIABLES = [
 	...HOST_TEMPLATE_VARIABLES,
 ] as const;
 
-export type PolishedEditorStyleConfig = TemplateVariableConfig & {
-	metadataFormat: string;
-	completionMenu: CompletionMenuStyle;
-};
+export type PolishedEditorStyleConfig = TemplateVariableConfig &
+	RailStyleConfig & {
+		metadataFormat: string;
+		/** Only saved positions; they win over `metadataFormat`. Shared with copy-friendly. */
+		formats?: MinimalistFormats;
+		completionMenu: CompletionMenuStyle;
+	};
 
 export type PolishedCopyFriendlyEditorStyleConfig = TemplateVariableConfig & {
 	metadataFormat: string;
 	completionMenu: CompletionMenuStyle;
 };
 
-export type AccentRailEditorStyleConfig = {
+export type FilledOpencodeOptions = {
+	/** Leaves out the rail, so selecting text copies nothing else. */
+	copyFriendly: boolean;
+	rail: OpencodeRail;
+};
+
+export type PanelEditorStyleConfig = TemplateVariableConfig & {
+	/** Only saved positions; the others follow the style's defaults. */
+	formats?: MinimalistFormats;
+};
+export type FilledOpencodeEditorStyleConfig = PanelEditorStyleConfig & FilledOpencodeOptions;
+
+/** Styles with an icon of their own beside the text, unlike the filled OpenCode ones. */
+export type RailEditorStyle = "opencode" | "accent-rail" | "double-rail";
+export type RailMessageStyle = "framed" | "hatched" | "compact";
+export type RailStyleConfig = {
+	/** This style's rail icon in every icon mode. `default` ignores an older one of the whole component. */
+	railGlyph?: string;
+};
+/** null returns the style to its default. */
+export type RailGlyphPatch<Style extends string> = Partial<Record<Style, string | null>>;
+
+export type AccentRailEditorStyleConfig = RailStyleConfig & {
 	rail: string;
 	asciiRail: string;
 	transparent: boolean;
@@ -221,17 +283,29 @@ export type EditorComponentConfig = {
 	borderColorMode: EditorBorderColorMode;
 	modelLabel: ModelLabelSource;
 	viewportIndicators: boolean;
+	/** Colors the Markdown of the draft while it is typed, in every style. */
+	liveMarkdown: boolean;
 	styles: {
+		"opencode-filled": FilledOpencodeEditorStyleConfig;
+		slab: PanelEditorStyleConfig;
+		flex: PanelEditorStyleConfig;
+		chips: PanelEditorStyleConfig;
 		opencode: PolishedEditorStyleConfig;
 		"opencode-copy-friendly": PolishedCopyFriendlyEditorStyleConfig;
 		"accent-rail": AccentRailEditorStyleConfig;
+		"double-rail": RailStyleConfig;
 		minimalist: MinimalistEditorStyleConfig;
 	};
 };
 
-export type FramedUserMessageStyleConfig = Record<string, never>;
+export type SlabMessageOptions = {
+	/** An empty row above and below the text, as in Pi's own messages, instead of half ones. */
+	padded: boolean;
+};
+
+export type FramedUserMessageStyleConfig = RailStyleConfig;
 export type FramedCopyFriendlyUserMessageStyleConfig = Record<string, never>;
-export type CompactUserMessageStyleConfig = Record<string, never>;
+export type CompactUserMessageStyleConfig = RailStyleConfig;
 export type LabeledUserMessageStyleConfig = Record<string, never>;
 
 export type UserMessagesComponentConfig = {
@@ -244,8 +318,13 @@ export type UserMessagesComponentConfig = {
 	style: UserMessageStyle;
 	colorSource: ColorSource;
 	styles: {
+		"opencode-filled": FilledOpencodeOptions;
 		framed: FramedUserMessageStyleConfig;
 		"framed-copy-friendly": FramedCopyFriendlyUserMessageStyleConfig;
+		slab: SlabMessageOptions;
+		folder: Record<string, never>;
+		hatched: RailStyleConfig;
+		messenger: Record<string, never>;
 		compact: CompactUserMessageStyleConfig;
 		labeled: LabeledUserMessageStyleConfig;
 	};
@@ -412,7 +491,13 @@ export type ExtensionStatusesConfig = {
 const DEFAULT_PROJECT_REFRESH_INTERVAL_MS = 30_000;
 const MIN_PROJECT_REFRESH_INTERVAL_MS = 5_000;
 export const DEFAULT_EDITOR_METADATA_FORMAT =
-	"$model  $provider(  $thinking)(  $fast_mode)(  $codex_quota)";
+	"$model( $provider)( · $thinking)( · $fast_mode)( · $codex_quota)";
+/** Saving any editor setting stores the format, so a copy of a past default is not a choice. */
+const PREVIOUS_EDITOR_METADATA_FORMATS = new Set([
+	"$model  $provider(  $thinking)",
+	"$model  $provider(  $thinking)(  $codex_quota)",
+	"$model  $provider(  $thinking)(  $fast_mode)(  $codex_quota)",
+]);
 
 export type ZentuiConfig = {
 	projectRefreshIntervalMs: number;
@@ -569,7 +654,7 @@ const defaultFooterSegments: FooterSegmentsConfig = {
 const DEFAULT_COMPLETION_MENU: CompletionMenuStyle = "palette";
 
 const defaultAccentRailStyle: AccentRailEditorStyleConfig = {
-	rail: "▎",
+	rail: "▍",
 	asciiRail: "|",
 	transparent: false,
 };
@@ -587,6 +672,8 @@ const defaultMinimalistStyle: MinimalistEditorStyleConfig = {
 	contextThresholds: { warning: 70, error: 90 },
 	separator: "dash",
 };
+
+const defaultFilledOpencodeOptions: FilledOpencodeOptions = { copyFriendly: false, rail: "thin" };
 
 const defaultStarshipStyle: StarshipFooterStyleConfig = {
 	format: "",
@@ -615,7 +702,9 @@ const defaultComponents: ComponentsConfig = {
 		borderColorMode: "static",
 		modelLabel: "id",
 		viewportIndicators: true,
+		liveMarkdown: false,
 		styles: {
+			"opencode-filled": { ...defaultFilledOpencodeOptions },
 			opencode: {
 				metadataFormat: DEFAULT_EDITOR_METADATA_FORMAT,
 				completionMenu: DEFAULT_COMPLETION_MENU,
@@ -624,7 +713,11 @@ const defaultComponents: ComponentsConfig = {
 				metadataFormat: DEFAULT_EDITOR_METADATA_FORMAT,
 				completionMenu: DEFAULT_COMPLETION_MENU,
 			},
+			slab: {},
+			flex: {},
+			chips: {},
 			"accent-rail": defaultAccentRailStyle,
+			"double-rail": {},
 			minimalist: defaultMinimalistStyle,
 		},
 	},
@@ -632,7 +725,17 @@ const defaultComponents: ComponentsConfig = {
 		enabled: true,
 		style: "framed",
 		colorSource: "terminal",
-		styles: { framed: {}, "framed-copy-friendly": {}, compact: {}, labeled: {} },
+		styles: {
+			"opencode-filled": { ...defaultFilledOpencodeOptions },
+			framed: {},
+			"framed-copy-friendly": {},
+			slab: { padded: false },
+			folder: {},
+			hatched: {},
+			messenger: {},
+			compact: {},
+			labeled: {},
+		},
 	},
 	thinkingSteps: { enabled: false, mode: "steps", icon: "none" },
 	workingLine: {
@@ -745,15 +848,13 @@ function parseEditorModelLabel(
 	return fallback;
 }
 
+function knownEditorStyle(value: unknown): EditorStyle | undefined {
+	return EDITOR_STYLES.find((style) => style === value);
+}
+
 function parseEditorStyle(value: unknown): EditorStyle {
-	if (
-		value === "opencode" ||
-		value === "opencode-copy-friendly" ||
-		value === "accent-rail" ||
-		value === "minimalist"
-	) {
-		return value;
-	}
+	const known = knownEditorStyle(value);
+	if (known) return known;
 	if (value === "polished") return "opencode";
 	if (value === "polished-copy-friendly") return "opencode-copy-friendly";
 	return defaultConfig.editorStyle;
@@ -1139,6 +1240,23 @@ function templateVariableOptions(
 	};
 }
 
+function editorFormatOptions(record: ConfigRecord): { formats?: MinimalistFormats } {
+	const formats = normalizeMinimalistFormats(record.formats);
+	return Object.keys(formats).length ? { formats } : {};
+}
+
+function filledOpencodeOptions(record: ConfigRecord): FilledOpencodeOptions {
+	return {
+		copyFriendly: parseBoolean(record.copyFriendly, defaultFilledOpencodeOptions.copyFriendly),
+		rail: OPENCODE_RAILS.find((rail) => rail === record.rail) ?? defaultFilledOpencodeOptions.rail,
+	};
+}
+
+function parseEditorMetadataFormat(value: unknown): string {
+	const format = parseNonEmptyString(value, DEFAULT_EDITOR_METADATA_FORMAT);
+	return PREVIOUS_EDITOR_METADATA_FORMATS.has(format) ? DEFAULT_EDITOR_METADATA_FORMAT : format;
+}
+
 function resolvedValue(
 	canonical: ConfigRecord,
 	canonicalKey: string,
@@ -1260,14 +1378,8 @@ function resolveEditorStyle(
 	features: ConfigRecord,
 ): EditorStyle {
 	const rawStyle = editor.style;
-	if (
-		rawStyle === "opencode" ||
-		rawStyle === "opencode-copy-friendly" ||
-		rawStyle === "accent-rail" ||
-		rawStyle === "minimalist"
-	) {
-		return rawStyle;
-	}
+	const known = knownEditorStyle(rawStyle);
+	if (known) return known;
 	if (rawStyle === "polished-copy-friendly") return "opencode-copy-friendly";
 	if (rawStyle === "polished") {
 		return hasOwn(polished, "copyFriendly") && legacyCopyFriendly(polished)
@@ -1300,10 +1412,9 @@ function resolveUserMessagesSelection(
 		defaultComponents.userMessages.enabled,
 	);
 	const rawStyle = userMessages.style;
-	if (rawStyle === "compact" || rawStyle === "labeled" || rawStyle === "framed-copy-friendly") {
-		return { style: rawStyle, enabled: normalEnabled };
-	}
-	if (rawStyle === "framed" || hasOwn(framed, "copyFriendly")) {
+	const known = USER_MESSAGE_STYLES.find((style) => style === rawStyle);
+	if (known && known !== "framed") return { style: known, enabled: normalEnabled };
+	if (known || hasOwn(framed, "copyFriendly")) {
 		return {
 			style: legacyCopyFriendly(framed) ? "framed-copy-friendly" : "framed",
 			enabled: normalEnabled,
@@ -1414,6 +1525,17 @@ function resolveComponents(config: ConfigRecord): ComponentsConfig {
 	const polished = recordValue(editorStyles.polished);
 	const opencodeCopyFriendly = recordValue(editorStyles["opencode-copy-friendly"]);
 	const polishedCopyFriendly = recordValue(editorStyles["polished-copy-friendly"]);
+	const panelStyle = (id: PanelEditorStyle): PanelEditorStyleConfig => {
+		const record = recordValue(editorStyles[id]);
+		return {
+			...templateVariableOptions(record, OPENCODE_FORMAT_VARIABLES),
+			...editorFormatOptions(record),
+		};
+	};
+	const railStyle = (record: ConfigRecord): RailStyleConfig => {
+		const railGlyph = parseOptionalGlyph(record.railGlyph);
+		return railGlyph === undefined ? {} : { railGlyph };
+	};
 	const accentRail = recordValue(editorStyles["accent-rail"]);
 	const minimalist = recordValue(editorStyles.minimalist);
 	const userMessages = recordValue(components.userMessages);
@@ -1444,11 +1566,12 @@ function resolveComponents(config: ConfigRecord): ComponentsConfig {
 	const metadataFormat = hasOwn(opencode, "metadataFormat")
 		? opencode.metadataFormat
 		: resolvedValue(polished, "metadataFormat", config, "editorMetadataFormat");
-	const lowRailMetadataFormat = hasOwn(opencodeCopyFriendly, "metadataFormat")
-		? opencodeCopyFriendly.metadataFormat
-		: hasOwn(polishedCopyFriendly, "metadataFormat")
-			? polishedCopyFriendly.metadataFormat
-			: metadataFormat;
+	// Left at the default when absent: it then follows `opencode` without a save freezing the copy.
+	const lowRailMetadataFormat = resolvedValue(
+		opencodeCopyFriendly,
+		"metadataFormat",
+		polishedCopyFriendly,
+	);
 	const userMessagesSelection = resolveUserMessagesSelection(userMessages, framed, features);
 
 	return {
@@ -1484,25 +1607,34 @@ function resolveComponents(config: ConfigRecord): ComponentsConfig {
 				resolvedValue(editor, "viewportIndicators", features, "viewportIndicators"),
 				defaultComponents.editor.viewportIndicators,
 			),
+			liveMarkdown: parseBoolean(editor.liveMarkdown, defaultComponents.editor.liveMarkdown),
 			styles: {
+				"opencode-filled": {
+					...panelStyle("opencode-filled"),
+					...filledOpencodeOptions(recordValue(editorStyles["opencode-filled"])),
+				},
+				slab: panelStyle("slab"),
+				flex: panelStyle("flex"),
+				chips: panelStyle("chips"),
 				opencode: {
 					...templateVariableOptions(opencode, OPENCODE_FORMAT_VARIABLES),
-					metadataFormat: parseNonEmptyString(metadataFormat, DEFAULT_EDITOR_METADATA_FORMAT),
+					...editorFormatOptions(opencode),
+					...railStyle(opencode),
+					metadataFormat: parseEditorMetadataFormat(metadataFormat),
 					completionMenu: parseCompletionMenuStyle(opencode.completionMenu),
 				},
 				"opencode-copy-friendly": {
 					...templateVariableOptions(opencodeCopyFriendly, OPENCODE_FORMAT_VARIABLES),
-					metadataFormat: parseNonEmptyString(
-						lowRailMetadataFormat,
-						DEFAULT_EDITOR_METADATA_FORMAT,
-					),
+					metadataFormat: parseEditorMetadataFormat(lowRailMetadataFormat),
 					completionMenu: parseCompletionMenuStyle(opencodeCopyFriendly.completionMenu),
 				},
 				"accent-rail": {
 					rail: parseNonEmptyString(accentRail.rail, defaultAccentRailStyle.rail),
 					asciiRail: parseNonEmptyString(accentRail.asciiRail, defaultAccentRailStyle.asciiRail),
 					transparent: parseBoolean(accentRail.transparent, defaultAccentRailStyle.transparent),
+					...railStyle(accentRail),
 				},
+				"double-rail": railStyle(recordValue(editorStyles["double-rail"])),
 				minimalist: {
 					formats: {
 						...defaultMinimalistStyle.formats,
@@ -1554,9 +1686,14 @@ function resolveComponents(config: ConfigRecord): ComponentsConfig {
 				defaultComponents.userMessages.colorSource,
 			),
 			styles: {
-				framed: {},
+				"opencode-filled": filledOpencodeOptions(recordValue(userMessageStyles["opencode-filled"])),
+				framed: railStyle(framed),
 				"framed-copy-friendly": {},
-				compact: {},
+				slab: { padded: parseBoolean(recordValue(userMessageStyles.slab).padded, false) },
+				folder: {},
+				hatched: railStyle(recordValue(userMessageStyles.hatched)),
+				messenger: {},
+				compact: railStyle(recordValue(userMessageStyles.compact)),
 				labeled: {},
 			},
 		},
@@ -1746,15 +1883,8 @@ function compatibilityView(config: ZentuiConfig): PolishedTuiConfig {
 const unsupportedComponentStyles = new WeakMap<ZentuiConfig, ReadonlySet<ComponentStyleOwner>>();
 
 const knownComponentStyleIds: Record<ComponentStyleOwner, ReadonlySet<string>> = {
-	editor: new Set([
-		"opencode",
-		"opencode-copy-friendly",
-		"accent-rail",
-		"minimalist",
-		"polished",
-		"polished-copy-friendly",
-	]),
-	userMessages: new Set(["framed", "framed-copy-friendly", "compact", "labeled"]),
+	editor: new Set([...EDITOR_STYLES, "polished", "polished-copy-friendly"]),
+	userMessages: new Set(USER_MESSAGE_STYLES),
 	selectorBorders: new Set(["zentui"]),
 	footer: new Set(["native", "starship", "hidden"]),
 };
@@ -1907,6 +2037,7 @@ function saveComponentsMutation(
 ): PolishedTuiConfig {
 	return mutateConfig(path, (record) => {
 		const preservedStyles = unknownSelectedStyleIds(record);
+		const inheritsMetadata = inheritsCopyFriendlyMetadata(record);
 		const components = mergeConfig(record).components;
 		update(components);
 		const normalized = resolveComponents({ components });
@@ -1924,11 +2055,32 @@ function saveComponentsMutation(
 		}
 		record.components = rawComponents;
 		restoreUnknownSelectedStyleIds(record, preservedStyles, replacedStyle);
-		if (owners.includes("editor")) deleteLegacyEditorCopyFriendly(record);
+		if (owners.includes("editor")) {
+			deleteLegacyEditorCopyFriendly(record);
+			if (inheritsMetadata) deleteDefaultCopyFriendlyMetadata(record);
+		}
 		if (owners.includes("userMessages")) deleteLegacyMessageCopyFriendly(record);
 		if (owners.includes("footer")) deleteLegacyFooterEnabled(record);
 		cleanupRaw?.(record);
 	});
+}
+
+function editorStyleRecords(record: ConfigRecord): ConfigRecord {
+	return recordValue(recordValue(recordValue(record.components).editor).styles);
+}
+
+function inheritsCopyFriendlyMetadata(record: ConfigRecord): boolean {
+	const styles = editorStyleRecords(record);
+	return !["opencode-copy-friendly", "polished-copy-friendly"].some((style) =>
+		hasOwn(recordValue(styles[style]), "metadataFormat"),
+	);
+}
+
+/** Saved, the default would keep earlier versions from following `opencode`. */
+function deleteDefaultCopyFriendlyMetadata(record: ConfigRecord): void {
+	const style = editorStyleRecords(record)["opencode-copy-friendly"];
+	if (isRecord(style) && style.metadataFormat === DEFAULT_EDITOR_METADATA_FORMAT)
+		delete style.metadataFormat;
 }
 
 function deleteLegacyEditorCopyFriendly(record: ConfigRecord): void {
@@ -1966,7 +2118,7 @@ export function saveComponentPreset(preset: ComponentPreset, path = configPath):
 		record.components = overlayKnown(record.components, preset.components);
 		deleteLegacyEditorCopyFriendly(record);
 		deleteLegacyFooterEnabled(record);
-		if (preset.components.userMessages.style !== undefined) deleteLegacyMessageCopyFriendly(record);
+		deleteLegacyMessageCopyFriendly(record);
 	});
 }
 
@@ -1979,6 +2131,7 @@ export type EditorComponentPatch = Partial<
 		| "borderColorMode"
 		| "modelLabel"
 		| "viewportIndicators"
+		| "liveMarkdown"
 		| "codexQuota"
 	>
 > & {
@@ -1986,7 +2139,34 @@ export type EditorComponentPatch = Partial<
 	rail?: string | null;
 	/** null removes the override and resumes the style's own rail. */
 	asciiRail?: string | null;
+	/** The icon of single styles; the others keep theirs. */
+	railGlyphs?: RailGlyphPatch<RailEditorStyle>;
 };
+
+/** Written after the snapshot, so the icon of a style nobody chose never lands in the file. */
+function applyRailGlyphPatch(
+	record: ConfigRecord,
+	owner: "editor" | "userMessages",
+	patch: RailGlyphPatch<string> | undefined,
+): void {
+	if (!patch) return;
+	const component = recordValue(recordValue(record.components)[owner]);
+	const styles = { ...recordValue(component.styles) };
+	// An older icon of the component or the style would come back through a deleted key.
+	const shared = component.rail !== undefined || component.asciiRail !== undefined;
+	for (const [style, glyph] of Object.entries(patch)) {
+		const next = { ...recordValue(styles[style]) };
+		if (glyph) next.railGlyph = glyph;
+		else if (shared || (style === "accent-rail" && hasSavedAccentRail(next)))
+			next.railGlyph = "default";
+		else delete next.railGlyph;
+		styles[style] = next;
+	}
+	record.components = {
+		...recordValue(record.components),
+		[owner]: { ...component, styles },
+	};
+}
 
 function applyEditorComponentPatch(
 	component: EditorComponentConfig,
@@ -1998,6 +2178,7 @@ function applyEditorComponentPatch(
 	if (patch.colorSource !== undefined) component.colorSource = patch.colorSource;
 	if (patch.borderColorMode !== undefined) component.borderColorMode = patch.borderColorMode;
 	if (patch.modelLabel !== undefined) component.modelLabel = patch.modelLabel;
+	if (patch.liveMarkdown !== undefined) component.liveMarkdown = patch.liveMarkdown;
 	if (patch.viewportIndicators !== undefined) {
 		component.viewportIndicators = patch.viewportIndicators;
 	}
@@ -2019,7 +2200,10 @@ export function saveEditorComponentPatch(
 		["editor"],
 		(components) => applyEditorComponentPatch(components.editor, patch),
 		path,
-		patch.style !== undefined ? deleteLegacyEditorCopyFriendly : undefined,
+		(record) => {
+			if (patch.style !== undefined) deleteLegacyEditorCopyFriendly(record);
+			applyRailGlyphPatch(record, "editor", patch.railGlyphs);
+		},
 		patch.style !== undefined ? "editor" : undefined,
 	);
 }
@@ -2028,10 +2212,15 @@ export type TemplateVariablePatch = {
 	variables?: Record<string, string | null>;
 	extensionColorMode?: ExtensionStatusColorMode | null;
 };
+/** null removes a position's template; an empty string deliberately hides it. */
+export type EditorFormatsPatch = {
+	formats?: Partial<Record<keyof MinimalistFormats, string | null>>;
+};
 export type PolishedEditorStylePatch = Partial<
-	Omit<PolishedEditorStyleConfig, keyof TemplateVariableConfig>
+	Omit<PolishedEditorStyleConfig, keyof TemplateVariableConfig | "formats">
 > &
-	TemplateVariablePatch;
+	TemplateVariablePatch &
+	EditorFormatsPatch;
 export type PolishedCopyFriendlyEditorStylePatch = Partial<
 	Omit<PolishedCopyFriendlyEditorStyleConfig, keyof TemplateVariableConfig>
 > &
@@ -2070,6 +2259,32 @@ function applyTemplateVariablePatch(
 		style.extensionColorMode = patch.extensionColorMode;
 }
 
+function applyEditorFormatsPatch(
+	record: ConfigRecord,
+	id: string,
+	patch: EditorFormatsPatch,
+): void {
+	if (patch.formats === undefined) return;
+	const style = recordValue(
+		recordValue(recordValue(recordValue(record.components).editor).styles)[id],
+	);
+	const saved = patchedFormats(style.formats, patch.formats);
+	if (Object.keys(saved).length) style.formats = saved;
+	else delete style.formats;
+}
+
+function patchedFormats(
+	raw: unknown,
+	patch: NonNullable<EditorFormatsPatch["formats"]>,
+): ConfigRecord {
+	const saved = { ...recordValue(raw) };
+	for (const slot of MINIMALIST_FORMAT_SLOTS) {
+		if (patch[slot] === null) delete saved[slot];
+		else if (typeof patch[slot] === "string") saved[slot] = patch[slot];
+	}
+	return saved;
+}
+
 export function savePolishedEditorStylePatch(
 	patch: PolishedEditorStylePatch,
 	path = configPath,
@@ -2082,8 +2297,10 @@ export function savePolishedEditorStylePatch(
 			if (patch.completionMenu !== undefined) style.completionMenu = patch.completionMenu;
 		},
 		path,
-		(record) =>
-			applyTemplateVariablePatch(record, "editor", "opencode", patch, OPENCODE_FORMAT_VARIABLES),
+		(record) => {
+			applyTemplateVariablePatch(record, "editor", "opencode", patch, OPENCODE_FORMAT_VARIABLES);
+			applyEditorFormatsPatch(record, "opencode", patch);
+		},
 	);
 }
 
@@ -2107,6 +2324,33 @@ export function savePolishedCopyFriendlyEditorStylePatch(
 				patch,
 				OPENCODE_FORMAT_VARIABLES,
 			),
+	);
+}
+
+/** `copyFriendly` and `rail` exist only for `opencode-filled`; other styles ignore them. */
+export type PanelEditorStylePatch = Partial<FilledOpencodeOptions> &
+	TemplateVariablePatch &
+	EditorFormatsPatch;
+
+/** One filled editor's own options and saved positions; no other style changes. */
+export function savePanelEditorStylePatch(
+	id: PanelEditorStyle,
+	patch: PanelEditorStylePatch,
+	path = configPath,
+): PolishedTuiConfig {
+	return saveComponentsMutation(
+		["editor"],
+		(components) => {
+			if (id !== "opencode-filled") return;
+			const style = components.editor.styles[id];
+			if (patch.copyFriendly !== undefined) style.copyFriendly = patch.copyFriendly;
+			if (patch.rail !== undefined) style.rail = patch.rail;
+		},
+		path,
+		(record) => {
+			applyTemplateVariablePatch(record, "editor", id, patch, OPENCODE_FORMAT_VARIABLES);
+			applyEditorFormatsPatch(record, id, patch);
+		},
 	);
 }
 
@@ -2176,11 +2420,7 @@ export function saveMinimalistTemplatePatch(
 						: normalized[key];
 		}
 		if (formats !== undefined) {
-			const saved = { ...recordValue(style.formats) };
-			for (const slot of MINIMALIST_FORMAT_SLOTS) {
-				if (formats[slot] === null) delete saved[slot];
-				else if (typeof formats[slot] === "string") saved[slot] = formats[slot];
-			}
+			const saved = patchedFormats(style.formats, formats);
 			if (Object.keys(saved).length) style.formats = saved;
 			else delete style.formats;
 		}
@@ -2232,6 +2472,10 @@ export type UserMessagesComponentPatch = Partial<
 	rail?: string | null;
 	/** null removes the override and resumes the shared icon rail. */
 	asciiRail?: string | null;
+	/** The icon of single styles; the others keep theirs. */
+	railGlyphs?: RailGlyphPatch<RailMessageStyle>;
+	opencodeFilled?: Partial<FilledOpencodeOptions>;
+	slab?: Partial<SlabMessageOptions>;
 };
 
 export function saveUserMessagesComponentPatch(
@@ -2253,9 +2497,17 @@ export function saveUserMessagesComponentPatch(
 				if (patch.asciiRail === null) delete component.asciiRail;
 				else component.asciiRail = patch.asciiRail;
 			}
+			component.styles["opencode-filled"] = {
+				...component.styles["opencode-filled"],
+				...patch.opencodeFilled,
+			};
+			component.styles.slab = { ...component.styles.slab, ...patch.slab };
 		},
 		path,
-		patch.style !== undefined ? deleteLegacyMessageCopyFriendly : undefined,
+		(record) => {
+			if (patch.style !== undefined) deleteLegacyMessageCopyFriendly(record);
+			applyRailGlyphPatch(record, "userMessages", patch.railGlyphs);
+		},
 		patch.style !== undefined ? "userMessages" : undefined,
 	);
 }

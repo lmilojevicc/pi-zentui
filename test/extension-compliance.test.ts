@@ -26,6 +26,7 @@ import {
 	mergeConfig,
 	type PolishedTuiConfig,
 	type SeparatorStyle,
+	USER_MESSAGE_STYLES,
 } from "../extensions/zentui/config";
 import { installFooter as installFooterProduction } from "../extensions/zentui/footer";
 import { emptyGitStatus } from "../extensions/zentui/git";
@@ -43,6 +44,7 @@ import {
 	WrappedPolishedEditor as WrappedPolishedEditorProduction,
 } from "../extensions/zentui/ui";
 import { installUserMessageStyle as installUserMessageStyleProduction } from "../extensions/zentui/user-message";
+import { componentPresets } from "../extensions/zentui/presets";
 import { sanitizeUserMessageSourceText } from "../extensions/zentui/user-message-osc";
 import settingsSections from "./fixtures/settings-sections.json";
 
@@ -114,6 +116,7 @@ const settingsCommandDefaults: SettingsCommandDeps = {
 	reconcilePresetEditor: () => ({ applied: true }),
 	setEditorComponent: () => ({ applied: true }),
 	setPolished() {},
+	setPanelEditor() {},
 	setPolishedCopyFriendly() {},
 	setAccentRail() {},
 	setMinimalist() {},
@@ -1422,9 +1425,8 @@ describe("Pi docs compliance", () => {
 					};
 					settings.handleInput("\t");
 					settings.handleInput("\x1b[B");
-					settings.handleInput(" ");
-					settings.handleInput(" ");
-					settings.handleInput(" ");
+					// OpenCode Outline to Minimalist, past Slab, Flex, Chips and both rails.
+					for (let press = 0; press < 6; press++) settings.handleInput(" ");
 				},
 			},
 		});
@@ -2225,7 +2227,7 @@ describe("Pi docs compliance", () => {
 
 		if (editorStyle === "opencode") expect(editorRendered).toContain("│");
 		else if (editorStyle === "opencode-copy-friendly") expect(editorRendered).not.toContain("│");
-		else if (editorStyle === "accent-rail") expect(editorRendered).toContain("▎ draft");
+		else if (editorStyle === "accent-rail") expect(editorRendered).toContain("▍ draft");
 		else expect(editorRendered).toContain("╭");
 		const plainMessage = stripPromptMarks(messageRendered);
 		if (messageStyle === "framed") expect(plainMessage).toContain("────");
@@ -2233,7 +2235,7 @@ describe("Pi docs compliance", () => {
 			expect(plainMessage).toContain("────");
 			expect(plainMessage).not.toContain("│");
 		} else if (messageStyle === "compact") {
-			expect(plainMessage).toContain("│ message");
+			expect(plainMessage).toContain("▍ message");
 			expect(plainMessage).not.toContain("────");
 		} else expect(plainMessage).toContain("User");
 		expect(config.components.editor.style).toBe(editorStyle);
@@ -2276,7 +2278,7 @@ describe("Pi docs compliance", () => {
 		const lines = new UserMessageComponent("hello").render(80).map(stripPromptMarks);
 		const rendered = lines.join("\n");
 
-		expect(rendered).toContain("│");
+		expect(rendered).toContain("▍");
 		expect(rendered).toContain("hello");
 		expect(stripTestTags(lines[0])).not.toMatch(/^─+$/);
 		expect(stripTestTags(lines.at(-1) ?? "")).not.toMatch(/^─+$/);
@@ -2329,7 +2331,7 @@ describe("Pi docs compliance", () => {
 		config = structuredClone(config);
 		config.components.userMessages.style = "compact";
 		const compact = message.render(30).join("\n");
-		expect(compact).toContain("│");
+		expect(compact).toContain("▍");
 		expect(compact).not.toContain("────");
 
 		config = structuredClone(config);
@@ -2685,7 +2687,7 @@ describe("Pi docs compliance", () => {
 		cleanup();
 	});
 
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
+	it.each(USER_MESSAGE_STYLES)(
 		"preserves exactly one OSC 133 prompt zone for %s messages",
 		(style) => {
 			const config = structuredClone(defaultConfig);
@@ -2723,7 +2725,7 @@ describe("Pi docs compliance", () => {
 		expect(rendered).not.toContain("\x9d");
 	});
 
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
+	it.each(USER_MESSAGE_STYLES)(
 		"strips row-end and Markdown-destination raw OSC 8 for %s",
 		(style) => {
 			const config = structuredClone(defaultConfig);
@@ -2896,7 +2898,7 @@ describe("Pi docs compliance", () => {
 		expect(rendered).not.toContain(close);
 	});
 
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
+	it.each(USER_MESSAGE_STYLES)(
 		"strips raw OSC 8 and preserves Pi Markdown rendering for %s",
 		(style) => {
 			const config = structuredClone(defaultConfig);
@@ -3007,19 +3009,16 @@ describe("Pi docs compliance", () => {
 		expect(rendered.join("\n")).not.toContain("\x1b]133;");
 	});
 
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
-		"keeps zero-width %s output marker-safe",
-		(style) => {
-			const config = structuredClone(defaultConfig);
-			config.components.userMessages.style = style;
-			installUserMessageStyle(
-				() => makeTheme(),
-				() => config,
-			);
-			const rendered = new UserMessageComponent("hello").render(0).join("\n");
-			expect(rendered).toBe("\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07");
-		},
-	);
+	it.each(USER_MESSAGE_STYLES)("keeps zero-width %s output marker-safe", (style) => {
+		const config = structuredClone(defaultConfig);
+		config.components.userMessages.style = style;
+		installUserMessageStyle(
+			() => makeTheme(),
+			() => config,
+		);
+		const rendered = new UserMessageComponent("hello").render(0).join("\n");
+		expect(rendered).toBe("\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C\x07");
+	});
 
 	it.each(["theme", "config"] as const)(
 		"fails open byte-for-byte when the %s getter throws",
@@ -3045,7 +3044,7 @@ describe("Pi docs compliance", () => {
 		},
 	);
 
-	it.each(["framed", "framed-copy-friendly", "compact", "labeled"] as const)(
+	it.each(USER_MESSAGE_STYLES)(
 		"keeps %s user-message output within the requested render width",
 		(style) => {
 			const config = structuredClone(defaultConfig);
@@ -4652,10 +4651,10 @@ describe("Pi docs compliance", () => {
 		const rendered = editor.render(120).join("\n");
 
 		expect(rendered).toContain("[borderMuted]────");
-		expect(rendered).toContain("[muted]high");
+		expect(rendered).toContain("[warning][bold]high");
 		expect(rendered).toContain("[accent]│");
 		expect(rendered).toContain("[accent]claude-sonnet");
-		expect(rendered).toContain("[text]Anthropic");
+		expect(rendered).toContain("[muted]Anthropic");
 	});
 
 	it("hides editor rails in the low-rail polished style", () => {
@@ -4676,7 +4675,7 @@ describe("Pi docs compliance", () => {
 		expect(rendered).toContain("[borderMuted]────");
 		expect(rendered).toContain("\n [accent]claude-sonnet");
 		expect(rendered).toContain("[accent]claude-sonnet");
-		expect(rendered).toContain("[text]Anthropic");
+		expect(rendered).toContain("[muted]Anthropic");
 	});
 
 	it("renders custom editor metadata variables", () => {
@@ -4703,9 +4702,9 @@ describe("Pi docs compliance", () => {
 		expect(rendered).toContain("[accent]selected-model");
 		expect(rendered).toContain("[accent]model-id");
 		expect(rendered).toContain("[accent]Model Name");
-		expect(rendered).toContain("[text]Provider");
-		expect(rendered).toContain("[muted]high");
-		expect(rendered).toContain("[border]Session");
+		expect(rendered).toContain("[muted]Provider");
+		expect(rendered).toContain("[warning][bold]high");
+		expect(rendered).toContain("[dim]Session");
 	});
 
 	it("keeps custom metadata output identical in standalone and wrapped editors", () => {
@@ -4852,7 +4851,8 @@ describe("Pi docs compliance", () => {
 		expect(rendered).toContain("\u001b[90m────");
 		expect(rendered).toContain("\u001b[34m│\u001b[0m");
 		expect(rendered).toContain("\u001b[34mclaude-sonnet\u001b[0m");
-		expect(rendered).toContain("[text]Anthropic");
+		expect(rendered).toContain("\u001b[90mAnthropic\u001b[0m");
+		expect(rendered).toMatch(/\u001b\[1m?;?.*high/);
 	});
 
 	it("renders custom editor accent, border, model, provider, and thinking colors", () => {
@@ -4999,7 +4999,7 @@ describe("Pi docs compliance", () => {
 					opencode: /^│ draft/,
 					"opencode-copy-friendly": /^> draft/,
 					minimalist: /^│ draft.*│$/,
-					"accent-rail": /^▎ draft/,
+					"accent-rail": /^▍ draft/,
 				}[style];
 				expect(body[0]).toMatch(signature);
 				expect(lines).not.toContain(lastRows().at(-1));
@@ -7477,14 +7477,13 @@ describe("component preset lifecycle", () => {
 				});
 				await Promise.resolve();
 				const menu = h.focused() as SettingsComponent;
-				const ids =
-					initial === "owned"
-						? ["opencode-copy-friendly", "rail", "minimalist"]
-						: ["opencode", "opencode-copy-friendly", "rail", "minimalist"];
-				for (const id of ids) {
+				// The defaults match OpenCode Outline, so an owned editor starts after that preset.
+				const first =
+					initial === "owned" ? componentPresets.findIndex(({ id }) => id === "opencode") + 1 : 0;
+				for (const { components } of componentPresets.slice(first)) {
 					menu.handleInput("\r");
 					expect(JSON.parse(readFileSync(configPath, "utf8")).components.editor.style).toBe(
-						id === "rail" ? "accent-rail" : id,
+						components.editor.style,
 					);
 					expect(h.focused()).toBe(menu);
 					expect(h.host.editorContainer.children).toEqual([menu]);
@@ -7494,11 +7493,12 @@ describe("component preset lifecycle", () => {
 					expect(h.setEditorComponent).not.toHaveBeenCalled();
 				}
 				expect(h.footer()?.render(100)).toEqual([]);
-				expect(UserMessageComponent.prototype.render).toBe(originalUserMessageRender);
+				expect(UserMessageComponent.prototype.render).not.toBe(originalUserMessageRender);
 				// Continue adjusting the selected preset without leaving the same panel.
 				menu.handleInput("\t");
 				menu.handleInput("\x1b[B");
-				menu.handleInput("\r"); // Minimalist -> Opencode; final config must win.
+				menu.handleInput("\r");
+				menu.handleInput("\r"); // Minimalist -> OpenCode -> Outline; final config must win.
 				menu.handleInput("\x1b[Z");
 				expect(menu.render(160).join("\n")).toContain("Custom");
 				menu.handleInput("\x1b");
@@ -7544,8 +7544,7 @@ describe("component preset lifecycle", () => {
 				const pending = command.handler("", h.ctx);
 				await Promise.resolve();
 				const menu = h.focused() as SettingsComponent;
-				menu.handleInput("\r");
-				menu.handleInput("\r");
+				for (let press = 0; press < 3; press += 1) menu.handleInput("\r");
 				expect(h.setEditorComponent).not.toHaveBeenCalled();
 				if (failure === "transfer-failure")
 					h.ctx.ui.getEditorText = () => {
@@ -7637,8 +7636,8 @@ describe("component preset lifecycle", () => {
 				expect.stringContaining("Could not update Zentui settings"),
 				"error",
 			);
-			expect(stripPromptMarks(menu.render(160).join("\n"))).toMatch(/Preset\s+Opencode\s*\n/);
-			expect(menu.render(160).join("\n")).not.toContain("Opencode (copy-friendly)");
+			expect(stripPromptMarks(menu.render(160).join("\n"))).toMatch(/Preset\s+OpenCode\s*\n/);
+			expect(menu.render(160).join("\n")).not.toContain("OpenCode Outline");
 			menu.handleInput("\x1b");
 			await pending;
 			expect(h.setEditorComponent).toHaveBeenCalledTimes(1);
@@ -7709,11 +7708,11 @@ describe("component preset lifecycle", () => {
 			).handler("preset minimalist", ctx);
 			expect(ctx.ui.getEditorComponent()).toBeUndefined();
 			expect(footer?.render(80)).toEqual([]);
-			expect(UserMessageComponent.prototype.render).toBe(originalUserMessageRender);
+			expect(UserMessageComponent.prototype.render).not.toBe(originalUserMessageRender);
 			expect(JSON.parse(readFileSync(configPath, "utf8")).components).toMatchObject({
 				editor: { enabled: true, style: "minimalist" },
 				footer: { style: "hidden" },
-				userMessages: { enabled: false },
+				userMessages: { enabled: true, style: "slab" },
 			});
 			expect(notify).toHaveBeenCalledWith(
 				expect.stringMatching(/Preset saved: Minimalist.*reload Pi/),
@@ -7782,11 +7781,11 @@ describe("component preset lifecycle", () => {
 			expect(setEditorComponent).not.toHaveBeenCalled();
 			expect(setEditorText).not.toHaveBeenCalled();
 			expect(footer?.render(80)).toEqual([]);
-			expect(UserMessageComponent.prototype.render).toBe(originalUserMessageRender);
+			expect(UserMessageComponent.prototype.render).not.toBe(originalUserMessageRender);
 			expect(JSON.parse(readFileSync(configPath, "utf8")).components).toMatchObject({
 				editor: { enabled: true, style: "minimalist" },
 				footer: { style: "hidden" },
-				userMessages: { enabled: false },
+				userMessages: { enabled: true, style: "slab" },
 			});
 			expect(notify).toHaveBeenCalledWith(
 				expect.stringMatching(/Preset saved: Minimalist.*another Zentui instance.*reload Pi/),
@@ -7858,15 +7857,14 @@ describe("component preset lifecycle", () => {
 				expect(setWorkingIndicator).toHaveBeenCalledTimes(workingIndicatorCalls);
 				if (id === "minimalist") {
 					expect(footer?.render(100)).toEqual([]);
-					expect(UserMessageComponent.prototype.render).toBe(originalUserMessageRender);
 					expect(branchCleanup).toHaveBeenCalledTimes(1);
 					const before = render.mock.calls.length;
 					vi.advanceTimersByTime(1000);
 					expect(render).toHaveBeenCalledTimes(before);
 				} else {
 					expect(footer?.render(100).length).toBeGreaterThan(0);
-					expect(UserMessageComponent.prototype.render).not.toBe(originalUserMessageRender);
 				}
+				expect(UserMessageComponent.prototype.render).not.toBe(originalUserMessageRender);
 			}
 			expect(subscribe).toHaveBeenCalledTimes(2);
 			const before = render.mock.calls.length;
@@ -7929,7 +7927,11 @@ describe("component preset lifecycle", () => {
 				).toEqual({
 					editor: { enabled: true, style: "minimalist" },
 					footer: { style: "hidden" },
-					userMessages: { enabled: false },
+					userMessages: {
+						enabled: true,
+						style: "slab",
+						styles: { slab: { padded: true } },
+					},
 				});
 				expect(setFooter).not.toHaveBeenCalled();
 				expect(setEditorComponent).not.toHaveBeenCalled();

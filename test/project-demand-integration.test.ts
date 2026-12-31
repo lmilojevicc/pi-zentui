@@ -44,6 +44,10 @@ vi.mock("../extensions/zentui/config", async (importOriginal) => {
 			fixture.configure(current);
 			return current;
 		}),
+		saveEditorComponentPatch: vi.fn((patch) => {
+			Object.assign(current.components.editor, patch);
+			return current;
+		}),
 		saveStarshipFooterStylePatch: vi.fn((patch) => {
 			Object.assign(current.components.footer.styles.starship, patch);
 			return current;
@@ -438,6 +442,27 @@ describe("owned project demand through real index and git reader", () => {
 		expect(fixture.exec).toHaveBeenCalledTimes(1);
 		h.ctx.ui.setEditorComponent(() => ({}));
 		await vi.advanceTimersByTimeAsync(10000);
+		expect(fixture.exec).toHaveBeenCalledTimes(1);
+	});
+
+	it("reads git as soon as the chosen editor style shows it, also without polling", async () => {
+		configure((c) => {
+			c.projectRefreshIntervalMs = 0;
+			c.components.footer.styles.starship.format = "$runtime";
+			c.components.editor.enabled = true;
+			c.components.editor.styles["opencode-filled"].formats = { topLeft: "$git_branch" };
+		});
+		const h = harness();
+		await h.emit("session_start");
+		expect(fixture.exec).not.toHaveBeenCalled();
+		const switchTo = async (style: string) => {
+			fixture.hooks.setEditorComponent({ style }, h.ctx);
+			await flush();
+		};
+		await switchTo("opencode-filled");
+		expect(fixture.exec).toHaveBeenCalledTimes(1);
+		// Nothing new to read.
+		await switchTo("opencode");
 		expect(fixture.exec).toHaveBeenCalledTimes(1);
 	});
 

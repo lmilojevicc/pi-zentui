@@ -1,7 +1,7 @@
 import { initTheme, UserMessageComponent } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultConfig } from "../extensions/zentui/config";
+import { defaultConfig, USER_MESSAGE_STYLES } from "../extensions/zentui/config";
 import { installUserMessageStyle } from "../extensions/zentui/user-message";
 
 initTheme("dark", false);
@@ -12,7 +12,7 @@ const FULLSCREEN_ZONE_PREFIX = /^(?:\x1b\]133;[ABC](?:\x07|\x1b\\))+/;
 const ZONE_START = "\x1b]133;A\x07";
 const ZONE_END_AND_FINAL = "\x1b]133;B\x07\x1b]133;C\x07";
 
-const styles = ["framed", "framed-copy-friendly", "compact", "labeled"] as const;
+const styles = USER_MESSAGE_STYLES;
 const messages = [
 	"hello",
 	"日本語のテキスト、長い文章です",

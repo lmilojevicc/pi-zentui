@@ -3,13 +3,13 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "./text-width.ts";
 import type { CodexQuota } from "./codex-quota.ts";
 import { renderCodexQuota } from "./codex-quota-display.ts";
-import { componentColor, editorShellColor } from "./component-colors.ts";
+import { componentColor } from "./component-colors.ts";
 import type { ZentuiConfig } from "./config.ts";
 import { renderCustomValue } from "./custom-value-colors.ts";
 import { sanitizeEditorMetadataText } from "./editor-metadata-format.ts";
 import {
 	ADAPTIVE_TERMINAL_THINKING_FALLBACK,
-	ADAPTIVE_TERMINAL_THINKING_FALLBACKS,
+	editorBorderPainter,
 	editorThinkingStyle,
 } from "./editor-thinking.ts";
 import {
@@ -35,7 +35,6 @@ export { formatElapsedDuration } from "./format.ts";
 
 import {
 	EDITOR_ACCENT_FALLBACK,
-	EDITOR_BORDER_FALLBACK,
 	renderStyleForSource,
 	renderStyleForSourceOrFallback,
 	safeThemeFg,
@@ -84,6 +83,8 @@ export type MinimalistFrameOptions = {
 	width: number;
 	editorLines: string[];
 	autocompleteLines?: string[];
+	/** Padding the native editor drew around `editorLines`; the menu rows get the same. */
+	paddingX?: number;
 	viewport?: {
 		above?: string;
 		below?: string;
@@ -411,6 +412,9 @@ function renderTemplateBuiltin(
 	};
 	const isolated: MinimalistEditorMetadata = { cwd: "" };
 	switch (name) {
+		case "context_percent":
+			isolated.contextPercent = metadata.contextPercent;
+			break;
 		case "cwd":
 			return renderBottomRight(metadata, uiTheme, config);
 		case "git_branch":
@@ -594,6 +598,7 @@ export function renderMinimalistFrame({
 	width,
 	editorLines,
 	autocompleteLines = [],
+	paddingX = 0,
 	viewport,
 	inputText,
 	metadata,
@@ -605,41 +610,11 @@ export function renderMinimalistFrame({
 	const contentWidth = Math.max(0, width - 4);
 	const source = config.components.editor.colorSource;
 	const adaptive = config.components.editor.borderColorMode === "adaptive";
-	const shellMode = Boolean(bashModeLabel(inputText));
-	const thinking = sanitizeEditorMetadataText(metadata.thinkingLevel ?? "");
-	const activeThinking = thinking && thinking.toLowerCase() !== "off" ? thinking : "";
-	const renderStaticBorder = (text: string) =>
-		renderStyleForSourceOrFallback(
-			uiTheme,
-			source,
-			componentColor(config, "editor", "border"),
-			EDITOR_BORDER_FALLBACK,
-			text,
-		);
-	const terminalAdaptiveThinkingStyle = activeThinking
-		? (editorThinkingStyle(config, activeThinking) ??
-			ADAPTIVE_TERMINAL_THINKING_FALLBACKS[activeThinking.toLowerCase()] ??
-			ADAPTIVE_TERMINAL_THINKING_FALLBACK)
-		: undefined;
-	const renderBorder = (text: string) => {
-		if (!adaptive) return renderStaticBorder(text);
-		if (source === "terminal") {
-			if (shellMode) {
-				const shell = editorShellColor(config);
-				return renderStyleForSourceOrFallback(uiTheme, source, shell.color, shell.fallback, text);
-			}
-			return terminalAdaptiveThinkingStyle !== undefined
-				? renderStyleForSource(uiTheme, source, terminalAdaptiveThinkingStyle, text)
-				: renderStaticBorder(text);
-		}
-		if (!borderColor) return renderStaticBorder(text);
-		try {
-			const rendered = borderColor(text);
-			return typeof rendered === "string" ? rendered : renderStaticBorder(text);
-		} catch {
-			return renderStaticBorder(text);
-		}
-	};
+	const renderBorder = editorBorderPainter(config, uiTheme, {
+		borderColor,
+		thinkingLevel: metadata.thinkingLevel,
+		shellMode: Boolean(bashModeLabel(inputText)),
+	});
 	const renderStaticThinking = (text: string) =>
 		renderStyleForSourceOrFallback(
 			uiTheme,
@@ -863,7 +838,7 @@ export function renderMinimalistFrame({
 	);
 	const autocomplete = renderFramedAutocompleteRows({
 		width,
-		lines: autocompleteLines,
+		lines: autocompleteLines.map((line) => `${" ".repeat(paddingX)}${line}`),
 		renderBorder,
 	});
 	return clampLines([top, ...content, ...autocomplete, bottom], width);
