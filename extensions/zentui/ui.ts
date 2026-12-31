@@ -1148,6 +1148,8 @@ export class PolishedEditor extends CustomEditor {
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
+	/** Pi's working message was moved to its own row on focus loss and can come back. */
+	workingStatusRerouted = false;
 	private hasBeenFocused = false;
 	private pendingLeadingRows = 0;
 
@@ -1185,8 +1187,10 @@ export class PolishedEditor extends CustomEditor {
 			get: () => focused,
 			set: (value: boolean) => {
 				focused = value;
-				if (value) this.hasBeenFocused = true;
-				if (!value) {
+				if (value) {
+					this.hasBeenFocused = true;
+					if (this.workingStatusRerouted) queueMicrotask(() => this.onHostStatusChange());
+				} else {
 					this.reportWorkingLineBorder(false);
 					if (this.hostStatusIndicator?.kind === "working") {
 						queueMicrotask(() => this.onHostStatusChange());
@@ -1457,6 +1461,8 @@ export class WrappedPolishedEditor implements EditorComponent {
 	private metadataDecorated = false;
 	private metadataDecoratedStyle?: EditorStyle;
 	private hostStatusIndicator: HostStatusIndicator | undefined;
+	/** Pi's working message was moved to its own row on focus loss and can come back. */
+	workingStatusRerouted = false;
 	private hasBeenFocused = false;
 	private pendingLeadingRows = 0;
 
@@ -1510,8 +1516,10 @@ export class WrappedPolishedEditor implements EditorComponent {
 		try {
 			this.base.focused = value;
 		} finally {
-			if (value) this.hasBeenFocused = true;
-			if (!value) {
+			if (value) {
+				this.hasBeenFocused = true;
+				if (this.workingStatusRerouted) queueMicrotask(() => this.onHostStatusChange());
+			} else {
 				this.reportWorkingLineBorder(false);
 				if (this.hostStatusIndicator?.kind === "working") {
 					queueMicrotask(() => this.onHostStatusChange());

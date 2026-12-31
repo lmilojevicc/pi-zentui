@@ -1080,21 +1080,32 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 	const setHostCompacting = (active: boolean, ctx?: ExtensionContext) => {
 		if (host.skinOnly || hostCompacting === active) return;
 		hostCompacting = active;
+		forgetReroutedWorkingStatus();
 		const current = ctx ?? activeTuiContext;
 		if (!current || !sessionLifecycle.isCurrent()) return;
 		workingLine.reconcile(current);
 		requestEditorRepaint();
 	};
 
+	/** Pi's working message is no longer the one that left the editor, so do not fetch it back. */
+	const forgetReroutedWorkingStatus = () => {
+		const editor = visibleEditor();
+		if (editor) editor.workingStatusRerouted = false;
+	};
+
+	/** Moves Pi's working message to its own row when the editor loses focus, and back on return. */
 	const rerouteWorkingHostStatus = (editor: PolishedEditor | WrappedPolishedEditor) => {
-		if (editor.focused || editor.hostStatusKind() !== "working" || !activeTuiContext) return;
+		const leaving = !editor.focused && editor.hostStatusKind() === "working";
+		const returning = editor.focused && editor.workingStatusRerouted;
+		if ((!leaving && !returning) || !activeTuiContext) return;
+		editor.workingStatusRerouted = leaving;
 		const ui = activeTuiContext.ui as { setWorkingVisible?: (visible: boolean) => void };
 		if (typeof ui.setWorkingVisible !== "function") return;
 		try {
 			ui.setWorkingVisible(false);
 			ui.setWorkingVisible(true);
 		} catch {
-			// Rerouting an already captured working status is best-effort.
+			// Rerouting a working status is best-effort.
 		}
 	};
 
@@ -2004,6 +2015,7 @@ export default function (pi: ExtensionAPI, host: ZentuiHost = {}) {
 		if (!host.skinOnly) workingLine.startTurn(ctx);
 	});
 	pi.on("agent_end", (event, ctx) => {
+		forgetReroutedWorkingStatus();
 		suspendTokenRate();
 		if (!host.skinOnly) thinkingExperimental.endAgent();
 		liveContext.clear();
